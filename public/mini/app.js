@@ -1,5 +1,5 @@
 import {
-  access, activeTable, emptyTable, fa, friendRows, loading, lobby, previousTrick,
+  access, activeTable, emptyTable, fa, friendRows, inviteLink, loading, lobby, previousTrick,
   profileView, rankings, tableView, text,
 } from './views.js';
 
@@ -11,7 +11,7 @@ const state = {
   boot:'loading', screen:'lobby', user:null, bot:null, table:null, queue:null,
   board:null, profile:null, period:'day', previous:false, clockOffset:0,
   error:'', canRetry:false, viewError:'', joinCode:/^[a-f0-9]{12}$/.test(rawCode) ? rawCode : '',
-  busy:false,
+  busy:false, level:25,
 };
 const main = document.querySelector('#screen');
 const avatar = document.querySelector('#avatar');
@@ -24,6 +24,11 @@ let pollTimer;
 let pollInFlight = false;
 let revision = 0;
 let viewRequest = 0;
+let replay = null;
+let replayTimer;
+let lastDeal = '';
+let lastHandSize = 0;
+const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
 
 function showToast(message) {
   toast.textContent = message;
@@ -56,22 +61,40 @@ function updateClocks() {
 }
 
 function render() {
-  const handScroll = main.querySelector('.hand-cards')?.scrollLeft ?? 0;
+  const visible = replay?.table ?? state.table;
   let markup;
   if (state.screen === 'lobby') markup = lobby(state);
   else if (!state.user) markup = state.boot === 'loading' ? loading() : access(state);
   else if (state.viewError) {
     markup = '<section class="panel empty"><p>'+text(state.viewError)+'</p>'+sheetButton('تلاش دوباره','retry-view')+'</section>';
-  } else if (state.screen === 'table') markup = state.table ? tableView(state.table) : emptyTable(state);
+  } else if (state.screen === 'table') markup = visible ? tableView(visible,{
+    bot:state.bot,playback:Boolean(replay),cue:replay?.cue,arrival:replay?.arrival,collect:replay?.collect,
+  }) : emptyTable(state);
   else if (state.screen === 'rank') markup = rankings(state.board,state.period,state.previous);
   else markup = profileView(state.profile);
 
   main.innerHTML = markup;
-  const hand = main.querySelector('.hand-cards');
-  if (hand) hand.scrollLeft = handScroll;
+  const hand = main.querySelector('.fan');
+  if (hand) {
+    const count = hand.childElementCount;
+    hand.style.setProperty('--fan-count',count);
+    for (const [index,card] of [...hand.children].entries()) {
+      const arc = index-(count-1)/2;
+      card.style.setProperty('--fan-arc',arc);
+      card.style.setProperty('--fan-rise',arc*arc);
+      card.style.setProperty('--deal-index',index);
+    }
+    if (!replay) {
+      const deal = visible.id+':'+visible.round;
+      hand.classList.toggle('is-dealing',lastDeal !== deal || count > lastHandSize);
+      lastDeal = deal;
+      lastHandSize = count;
+    }
+  }
   main.setAttribute('aria-busy',String(state.busy || state.boot === 'loading'));
   avatar.textContent = state.user ? Array.from(state.user.name.trim())[0] ?? '♣' : '♣';
   document.body.dataset.theme = state.user?.theme ?? 'classic';
+  document.body.toggleAttribute('data-playing',state.screen === 'table' && visible?.status === 'active');
   for (const nav of document.querySelectorAll('.dock [data-screen]')) {
     if (nav.dataset.screen === state.screen) nav.setAttribute('aria-current','page');
     else nav.removeAttribute('aria-current');
@@ -86,7 +109,7 @@ async function request(action, payload = {}) {
     const getInfo = action === 'public';
     const response = await fetch('/api/miniapp',{
       method:getInfo ? 'GET' : 'POST',
-      headers:getInfo ? {} : { 'Content-Type':'application/json', Authorization:'tma '+tg.initData },
+      headers:getInfo ? {} : { 'Content-Type':'application/json', 'X-Telegram-Init-Data':tg.initData },
       body:getInfo ? undefined : JSON.stringify({ action,...payload }),
       cache:'no-store', credentials:'omit', mode:'same-origin', signal:controller.signal,
     });
@@ -106,12 +129,80 @@ function message(error) {
   return error.status ? error.message : 'ارتباط برقرار نشد. دوباره امتحان کن.';
 }
 
+function clearReplay() {
+  clearTimeout(replayTimer);
+  replay = null;
+}
+
+function nextCardFrame() {
+  if (!replay) return;
+  const event = replay.pending.shift();
+  if (!event || state.screen !== 'table') {
+    clearReplay();
+    render();
+    return;
+  }
+  const table = replay.table;
+  if (table.round !== event.round) {
+    table.round = event.round;
+    table.trick = [];
+    table.tricks = [0,0];
+    table.trump = event.round === state.table.round ? state.table.trump : null;
+    table.hand = event.round === state.table.round ? state.table.hand : [];
+  }
+  replay.cue = null;
+  replay.arrival = null;
+  replay.collect = null;
+  let hold = reducedMotion ? 70 : 310;
+  if (event.type === 'card') {
+    if (table.trick.length === 4) table.trick = [];
+    table.trick = [...table.trick,[event.seat,event.card]];
+    table.turn = event.seat;
+    replay.arrival = event.seat;
+    if (event.seat === table.seat) table.hand = table.hand.filter(id => id !== event.card);
+  } else if (event.type === 'trick') {
+    table.trick = event.cards;
+    table.tricks = event.tricks;
+    const won = event.winner%2 === table.seat%2;
+    if (!reducedMotion) replay.collect = event.winner;
+    replay.cue = { won,label:won ? 'این دست برای شما' : 'این دست برای حریف' };
+    hold = 960;
+  } else if (event.type === 'round') {
+    table.trick = [];
+    table.score = event.score;
+    const won = event.team === table.seat%2;
+    const label = event.bam ? (won ? 'بام برای شما' : 'بام برای حریف') : (won ? 'دور را بردید' : 'این دور برای حریف');
+    replay.cue = { won,round:true,label };
+    hold = 1150;
+  }
+  render();
+  replayTimer = setTimeout(nextCardFrame,hold);
+}
+
+function queueCardFrames(previous, current) {
+  if (state.screen !== 'table' || previous?.status !== 'active' || previous.id !== current?.id) return;
+  const displayed = previous.events?.at(-1)?.seq ?? 0;
+  const fresh = (current.events ?? []).filter(event => event.seq > displayed);
+  if (!fresh.length) return;
+  if (replay) {
+    replay.pending.push(...fresh);
+    return;
+  }
+  replay = {
+    table:{ ...previous,trick:[...previous.trick],legal:[],trump:previous.trump ?? current.trump },
+    pending:fresh,cue:null,arrival:null,collect:null,
+  };
+  nextCardFrame();
+}
+
 function acceptSnapshot(data) {
   const old = JSON.stringify([state.table,state.queue]);
+  const previous = state.table;
   const matched = state.queue && data.table?.status === 'active' && !activeTable(state.table);
   state.table = data.table;
   state.queue = data.queue;
   state.clockOffset = data.now*1000 - Date.now();
+  queueCardFrames(previous,data.table);
   if (matched) {
     state.screen = 'table';
     state.viewError = '';
@@ -122,6 +213,7 @@ function acceptSnapshot(data) {
 }
 
 function invalidate(error) {
+  clearReplay();
   state.user = null;
   state.table = null;
   state.queue = null;
@@ -184,6 +276,7 @@ async function loadView() {
 
 function openScreen(name) {
   closeSheet();
+  if (name !== 'table') clearReplay();
   viewRequest++;
   state.screen = name;
   state.viewError = '';
@@ -275,7 +368,7 @@ function play(action, payload = {}) {
   return run(action,payload,data => {
     const before = state.table;
     acceptSnapshot(data);
-    if (action === 'invite') showToast('دعوت ثبت شد.');
+    if (action === 'invite') showToast('دعوت در بخش میز دوستانهٔ بازیکن ثبت شد.');
     if (action === 'join') state.joinCode = '';
     if (data.table?.status === 'ended' && before?.status === 'active' && tg?.isVersionAtLeast?.('6.1')) {
       const won = data.table.winner === data.table.seat%2;
@@ -290,7 +383,7 @@ function play(action, payload = {}) {
 
 function moveset(move, value) {
   const table = state.table;
-  if (!table || table.status !== 'active') return;
+  if (replay || !table || table.status !== 'active') return;
   return play('move',{ gameId:table.id,version:move === 'vote' ? table.round : table.version,move,value:Number(value) });
 }
 
@@ -298,9 +391,9 @@ async function showFriends() {
   if (!needPlayer()) return;
   showSheet('میز دوستانه',`
     <div class="actions">${sheetButton('ساخت میز خصوصی','room')}</div>
-    <form data-form="join"><label>کد دعوت<input name="code" maxlength="12" required dir="ltr" autocomplete="off"
-      autocapitalize="off" spellcheck="false" placeholder="کد ۱۲ نویسه‌ای"></label>
-      <button class="button" type="submit">پیوستن با کد</button></form>
+    <form data-form="join"><label>کد یا لینک دعوت<input name="code" maxlength="180" required dir="ltr" autocomplete="off"
+      autocapitalize="off" spellcheck="false" placeholder="کد ۱۲ نویسه‌ای یا لینک تلگرام"></label>
+      <button class="button" type="submit">پیوستن به میز</button></form>
     <form data-form="search"><label>دعوت بازیکن<input name="query" maxlength="32" required dir="ltr"
       autocomplete="off" placeholder="نام کاربری یا شناسهٔ تلگرام"></label>
       <button class="button" type="submit">پیدا کردن بازیکن</button></form>
@@ -312,6 +405,41 @@ async function showFriends() {
   } catch (error) {
     if (error.status === 401) return invalidate(error);
     if (container.isConnected) container.textContent = message(error);
+  }
+}
+
+function parseInvite(value) {
+  const raw = String(value ?? '').trim();
+  if (/^[a-f0-9]{12}$/i.test(raw)) return raw.toLowerCase();
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.hostname !== 't.me') return '';
+    return /^j_([a-f0-9]{12})$/.exec(url.searchParams.get('startapp') ?? url.searchParams.get('start') ?? '')?.[1] ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function chooseLevel() {
+  if (!needPlayer()) return;
+  if (activeTable(state.table)) return openScreen('table');
+  if (state.queue) state.level = state.queue.level;
+  showSheet('حریف‌یابی',`<form class="level-form" data-form="queue">
+    <label>ردهٔ میز</label><div class="segment">${[25,50,100].map(level =>
+      '<button type="button" class="button" data-action="match-level" data-level="'+level+'" aria-pressed="'+
+      (level === state.level)+'">'+fa(level)+'</button>').join('')}</div>
+    <label><span>ردهٔ انتخابی <output id="level-readout">${fa(state.level)}</output></span>
+      <input data-level-range type="range" min="125" max="1000" step="25" value="${Math.max(125,state.level)}" aria-label="ردهٔ بالاتر"></label>
+    <p class="muted">چهار بازیکن از یک رده کنار هم می‌نشینند.</p>
+    <button class="button primary" type="submit">ورود به صف</button></form>`);
+}
+
+function selectLevel(level) {
+  state.level = level;
+  const readout = sheetContent.querySelector('#level-readout');
+  if (readout) readout.textContent = fa(level);
+  for (const button of sheetContent.querySelectorAll('[data-level]')) {
+    button.setAttribute('aria-pressed',String(Number(button.dataset.level) === level));
   }
 }
 
@@ -348,38 +476,24 @@ function setProfile(data) {
   render();
 }
 
-function purchase(sku) {
-  if (!tg?.isVersionAtLeast?.('6.1') || !tg.openInvoice) {
-    showToast('برای خرید تم، تلگرام را به‌روزرسانی کن.');
-    return;
-  }
-  return run('purchase',{sku},data => {
-    if (!/^https:\/\/t\.me\//.test(data.invoice)) return showToast('لینک فاکتور آماده نشد.');
-    tg.openInvoice(data.invoice,status => {
-      if (status === 'paid' || status === 'pending') {
-        showToast('رسید پس از تأیید تلگرام در پروفایل ثبت می‌شود.');
-        setTimeout(() => void loadView(),1500);
-      } else if (status === 'failed') showToast('پرداخت کامل نشد.');
-    });
-  });
-}
-
 async function share() {
-  const code = state.table?.code;
-  if (!code || !/^[A-Za-z0-9_]{5,32}$/.test(state.bot ?? '')) return;
-  const invite = 'https://t.me/'+state.bot+'?start=j_'+code;
+  const invite = inviteLink(state.bot,state.table?.code);
+  if (!invite) return;
   const link = 'https://t.me/share/url?'+new URLSearchParams({ url:invite,text:'بیا سر میز حکم.' });
   if (tg?.openTelegramLink) tg.openTelegramLink(link);
   else window.location.assign(link);
 }
 
-async function copyCode() {
-  if (!state.table?.code) return;
+async function copyInvite(link) {
+  const code = state.table?.code;
+  const value = link ? inviteLink(state.bot,code) : code;
+  if (!value) return;
   try {
-    await navigator.clipboard.writeText(state.table.code);
-    showToast('کد دعوت کپی شد.');
+    await navigator.clipboard.writeText(value);
+    showToast(link ? 'لینک بازی کپی شد.' : 'کد دعوت کپی شد.');
   } catch {
-    const field = main.querySelector('.join-code');
+    const field = main.querySelector(link ? '.invite-copy' : '.join-code');
+    if (field) field.hidden = false;
     field?.focus();
     field?.select();
     showToast('کد انتخاب شد. از منوی گوشی کپی کن.');
@@ -396,11 +510,14 @@ function dispatch(action, attrs) {
     case 'show-table': return openScreen('table');
     case 'show-lobby': return openScreen('lobby');
     case 'friends': return showFriends();
+    case 'queue': return chooseLevel();
+    case 'match-level': return selectLevel(Number(attrs.level));
     case 'join': return play('join',{ code:attrs.code });
     case 'invite': return play('invite',{ playerId:Number(attrs.playerId) });
     case 'move': return moveset(attrs.move,attrs.value);
     case 'leave': return play('leave',{ gameId:state.table?.id });
-    case 'copy': return copyCode();
+    case 'copy': return copyInvite(false);
+    case 'copy-link': return copyInvite(true);
     case 'share': return share();
     case 'last-trick':
       if (state.table?.lastTrick) showSheet('دست قبلی',previousTrick(state.table));
@@ -419,7 +536,6 @@ function dispatch(action, attrs) {
       return loadView();
     case 'edit-check': return editProfile();
     case 'theme': return run('theme',{ sku:attrs.sku },setProfile);
-    case 'purchase': return purchase(attrs.sku);
     case 'feedback':
       if (!needPlayer()) return;
       return showSheet('بازخورد ناشناس',`<form data-form="feedback">
@@ -437,13 +553,18 @@ document.addEventListener('click',event => {
   else void dispatch(control.dataset.action,control.dataset);
 });
 
+document.addEventListener('input',event => {
+  if (event.target.matches('[data-level-range]')) selectLevel(Number(event.target.value));
+});
+
 document.addEventListener('submit',event => {
   const form = event.target;
   const action = form.dataset.form;
   if (!action) return;
   event.preventDefault();
   const fields = new FormData(form);
-  if (action === 'join') void play('join',{ code:fields.get('code') });
+  if (action === 'join') void play('join',{ code:parseInvite(fields.get('code')) });
+  if (action === 'queue') void play('queue',{ level:state.level });
   if (action === 'edit') void run('edit',{ field:form.dataset.field,value:fields.get('value') },setProfile);
   if (action === 'feedback') void run('feedback',{ message:fields.get('message') },() => {
     closeSheet();

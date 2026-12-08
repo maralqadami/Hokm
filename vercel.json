@@ -4,75 +4,29 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "public",
+  "trailingSlash": false,
   "functions": {
-    "api/hokm.js": {
-      "maxDuration": 40,
-      "includeFiles": "src/schema.sql"
-    }
+    "api/install.js": { "maxDuration": 45, "includeFiles": "drizzle/0000_hokm.sql" },
+    "api/miniapp.js": { "maxDuration": 30 },
+    "api/telegram.js": { "maxDuration": 20 }
   },
-  "redirects": [
-    {
-      "source": "/install.php",
-      "destination": "/install",
-      "permanent": false
-    },
-    {
-      "source": "/installer.php",
-      "destination": "/install",
-      "permanent": false
-    },
-    {
-      "source": "/admin.php",
-      "destination": "/admin",
-      "permanent": false
-    }
-  ],
   "rewrites": [
-    {
-      "source": "/",
-      "destination": "/api/hokm?page=home"
-    },
-    {
-      "source": "/app",
-      "destination": "/miniapp.html"
-    },
-    {
-      "source": "/install",
-      "destination": "/api/hokm?page=install"
-    },
-    {
-      "source": "/admin",
-      "destination": "/api/hokm?page=admin"
-    },
-    {
-      "source": "/api/miniapp",
-      "destination": "/api/hokm?page=miniapp"
-    },
-    {
-      "source": "/api/telegram",
-      "destination": "/api/hokm?page=telegram"
-    }
+    { "source": "/", "destination": "/api/install" },
+    { "source": "/install", "destination": "/api/install" },
+    { "source": "/app", "destination": "/miniapp.html" }
+  ],
+  "redirects": [
+    { "source": "/install.php", "destination": "/install", "permanent": false },
+    { "source": "/installer.php", "destination": "/install", "permanent": false }
   ],
   "headers": [
     {
       "source": "/(app|miniapp\\.html)",
       "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-cache"
-        },
-        {
-          "key": "Referrer-Policy",
-          "value": "same-origin"
-        },
-        {
-          "key": "X-Content-Type-Options",
-          "value": "nosniff"
-        },
-        {
-          "key": "Content-Security-Policy",
-          "value": "default-src 'none'; script-src 'self' https://telegram.org; font-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
-        }
+        { "key": "Cache-Control", "value": "no-cache" },
+        { "key": "Referrer-Policy", "value": "same-origin" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'self' https://telegram.org; font-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org" }
       ]
     }
   ]

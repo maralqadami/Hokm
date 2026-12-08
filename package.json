@@ -1,15 +1,9 @@
 {
-  "name": "miz-hokm-vercel",
-  "version": "2.0.0",
+  "name": "miz-hokm-browser-installer",
   "private": true,
+  "version": "3.0.0",
   "type": "module",
-  "engines": {
-    "node": "24.x"
-  },
-  "scripts": {
-    "build": "node --check api/hokm.js"
-  },
-  "dependencies": {
-    "@libsql/client": "0.18.0"
-  }
+  "engines": { "node": "24.x" },
+  "scripts": { "build": "node scripts/check.mjs" },
+  "dependencies": { "@libsql/client": "0.18.0" }
 }

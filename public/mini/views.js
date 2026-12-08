@@ -1,15 +1,16 @@
+import { card, suitNames, suits } from './cards.js';
+
 const escapeMap = { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' };
 export const text = value => String(value ?? '').replace(/[&<>"']/g,char => escapeMap[char]);
 export const fa = value => String(value).replace(/[0-9]/g,digit => '۰۱۲۳۴۵۶۷۸۹'[digit]);
 
-const suits = ['♠','♥','♣','♦'];
-const suitNames = ['پیک','دل','گشنیز','خشت'];
-const ranks = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
 const modeNames = { ranked:'رقابتی',practice:'تمرینی',private:'خصوصی' };
 const periods = { day:'روزانه',week:'هفتگی',month:'ماهانه' };
 const seatPlaces = ['south','east','north','west'];
 const title = (heading, extra = '') => '<div class="page-title"><h1>'+heading+'</h1>'+extra+'</div>';
 export const activeTable = table => table && ['waiting','active'].includes(table.status);
+export const inviteLink = (bot,code) => /^[A-Za-z0-9_]{5,32}$/.test(bot ?? '') && /^[a-f0-9]{12}$/.test(code ?? '')
+  ? 'https://t.me/'+bot+'?start=j_'+code : '';
 const button = (label, action, style = '', extra = '') =>
   '<button class="button '+style+'" type="button" data-action="'+action+'" '+extra+'>'+label+'</button>';
 const quiet = (label, action) => '<button class="text-button" type="button" data-action="'+action+'">'+label+'</button>';
@@ -41,7 +42,7 @@ export function lobby(state) {
     : button('تمرین با ربات‌ها','practice','primary');
   const queue = state.queue ? `<section class="panel queue">
       <div class="turnbar"><h2>در صف حریف‌یابی</h2><span class="timer" data-deadline="${state.queue.expiresAt}"></span></div>
-      <p class="muted">${fa(state.queue.count)} نفر از ۴ نفر آماده‌اند. با تکمیل صف، میز باز می‌شود.</p>
+      <p class="muted">ردهٔ ${fa(state.queue.level)} · ${fa(state.queue.count)} نفر از ۴ نفر آماده‌اند.</p>
       ${button('خروج از صف','unqueue')}
     </section>` : '';
   return `<section class="hero">
@@ -63,68 +64,83 @@ export function lobby(state) {
 export function emptyTable(state) {
   if (!state.user) return title('میز من')+access(state);
   if (state.queue) return title('میز من')+`<section class="panel empty">
-    <strong>در صف حریف‌یابی هستی</strong><p class="muted">${fa(state.queue.count)} بازیکن از ۴ نفر</p>
+    <strong>در صف حریف‌یابی هستی</strong><p class="muted">ردهٔ ${fa(state.queue.level)} · ${fa(state.queue.count)} بازیکن از ۴ نفر</p>
     <span class="timer" data-deadline="${state.queue.expiresAt}"></span>
     ${button('خروج از صف','unqueue')}
   </section>`;
   return title('میز من')+'<section class="panel empty"><p>میز فعالی نداری.</p>'+button('انتخاب میز','show-lobby','primary')+'</section>';
 }
 
-function waiting(table) {
+function waiting(table,bot) {
   const seats = Array.from({length:4},(_,seat) => {
     const player = table.players.find(item => item.seat === seat);
     const name = player ? (seat === table.seat ? 'شما' : text(player.name)) : 'صندلی خالی';
     return '<div class="waiting-seat"><span aria-hidden="true">'+(player ? suits[seat] : '◇')+'</span><strong>'+name+'</strong></div>';
   }).join('');
+  const invite = inviteLink(bot,table.code);
   return `${title('میز دوستانه',quiet('خروج از میز','leave-check'))}
     <section class="panel">
       <div class="section-title"><h2>${fa(table.players.length)} نفر از ۴ نفر</h2><span class="timer" data-deadline="${table.dueAt}"></span></div>
       <div class="waiting-seats">${seats}</div>
       <p class="muted">بازی با نشستن نفر چهارم شروع می‌شود.</p>
+      ${invite ? `<div class="invite-block"><strong>لینک مستقیم بازی</strong>
+        <a class="invite-link" href="${invite}" dir="ltr">${invite}</a>
+        <input class="invite-copy" value="${invite}" readonly hidden aria-label="لینک مستقیم بازی" dir="ltr"></div>` : ''}
       <label class="subhead">کد دعوت<input class="join-code" value="${text(table.code)}" readonly></label>
       <div class="actions">
-        ${button('اشتراک لینک','share','primary')}${button('کپی کد','copy')}${button('دعوت بازیکن','friends')}
+        ${invite ? button('ارسال لینک','share','primary')+button('کپی لینک','copy-link') : ''}
+        ${button('کپی کد','copy')}${button('دعوت بازیکن','friends')}
       </div>
     </section>`;
 }
 
-function card(cardId, { classes = '', pick = null, trump = null } = {}) {
-  const suit = Math.floor(cardId/13);
-  const rank = ranks[cardId%13];
-  const mark = suits[suit];
-  const label = rank+' '+suitNames[suit]+(suit === trump ? '، حکم' : '');
-  const classesWithSuit = 'card '+classes+([1,3].includes(suit) ? ' red' : '')+(suit === trump ? ' trump-card' : '');
-  const content = `<span class="rank" aria-hidden="true">${rank}</span><span aria-hidden="true">${mark}</span>
-    <span class="rank-mirror" aria-hidden="true">${rank}</span>`;
-  if (pick === null) return `<div class="${classesWithSuit}" role="img" aria-label="${label}">${content}</div>`;
-  return `<button class="${classesWithSuit} ${pick ? 'pick' : ''}" type="button" data-action="move" data-move="card"
-    data-value="${cardId}" aria-label="${label}" ${pick ? '' : 'disabled'}>${content}</button>`;
-}
-
 function score(table) {
   const team = table.seat%2;
-  const trump = table.trump === null ? 'تعیین نشده' : suits[table.trump]+' '+suitNames[table.trump];
-  return `<section class="scoreboard" aria-label="امتیاز و حکم">
-    <div class="score-team"><small>تیم شما</small><strong>${fa(table.score[team])}</strong><small>دست ${fa(table.tricks[team])}</small></div>
-    <div class="score-round"><small>دور ${fa(table.round)}</small><b>حکم ${trump}</b></div>
-    <div class="score-team"><small>تیم حریف</small><strong>${fa(table.score[1-team])}</strong><small>دست ${fa(table.tricks[1-team])}</small></div>
+  const trump = table.trump === null ? '◇' : suits[table.trump];
+  return `<section class="scoreboard" aria-label="امتیاز مسابقه و خال حکم">
+    <div class="score-team"><small>تیم شما</small><strong>${fa(table.score[team])}</strong></div>
+    <div class="score-round"><b>دور ${fa(table.round)}</b><span class="trump-mark ${table.trump%2 ? 'red' : ''}"
+      title="${table.trump === null ? 'حکم تعیین نشده' : 'حکم '+suitNames[table.trump]}">${trump}</span></div>
+    <div class="score-team"><small>تیم حریف</small><strong>${fa(table.score[1-team])}</strong></div>
   </section>`;
 }
 
+function trickProgress(table) {
+  const team = table.seat%2;
+  const markers = count => Array.from({length:7},(_,i) => '<i'+(i<count ? ' class="lit"' : '')+'></i>').join('');
+  const mine = fa(table.tricks[team]);
+  const other = fa(table.tricks[1-team]);
+  return `<div class="trick-progress" role="img" aria-label="دست‌های این دور، تیم شما ${mine}، تیم حریف ${other}">
+    <b aria-hidden="true">${mine}</b><span class="ticks ours" aria-hidden="true">${markers(table.tricks[team])}</span>
+    <span class="ticks-center" aria-hidden="true"></span>
+    <span class="ticks theirs" aria-hidden="true">${markers(table.tricks[1-team])}</span><b aria-hidden="true">${other}</b>
+  </div>`;
+}
+
 const place = (seat, me) => seatPlaces[(seat-me+4)%4];
-function arena(table) {
+function arena(table,{cue,arrival,collect}) {
   const players = table.players.map(player => {
     const position = place(player.seat,table.seat);
     const name = player.seat === table.seat ? 'شما' : text(player.name);
     const role = player.seat === table.ruler ? 'حاکم' : player.seat%2 === table.seat%2 ? 'تیم شما' : 'حریف';
     const turn = table.turn === player.seat;
     return `<div class="seat ${position}${turn ? ' now' : ''}">
+      <span class="seat-face portrait-${player.seat}" aria-hidden="true">
+        ${player.seat === table.ruler ? '<b>♛</b>' : ''}</span>
       <strong title="${name}">${name}</strong><small>${role}${turn ? ' · نوبت' : ''}</small>
     </div>`;
   }).join('');
-  const played = table.trick.map(([seat,id]) => card(id,{ classes:place(seat,table.seat),trump:table.trump })).join('');
-  return '<section class="arena" aria-label="میز بازی"><div class="felt" aria-hidden="true"></div>'+
-    players+'<div class="pile" aria-label="برگ‌های روی زمین">'+played+'</div></section>';
+  const played = table.trick.map(([seat,id]) => card(id,{
+    classes:place(seat,table.seat)+(arrival === seat ? ' arrived' : ''),trump:table.trump,
+  })).join('');
+  const notice = cue ? `<div class="trick-notice ${cue.won ? 'won' : 'lost'}" role="status">
+    <span aria-hidden="true">${cue.won ? (cue.round ? '♛' : '✓') : '×'}</span>${text(cue.label)}</div>` : '';
+  const prompt = !played && table.phase === 'choose'
+    ? '<div class="table-prompt"><b aria-hidden="true">♠ ♥ ♣ ♦</b><span>'+
+      (table.seat === table.ruler ? 'خال حکم را انتخاب کن' : 'حاکم در حال انتخاب حکم است')+'</span></div>' : '';
+  const gathering = collect === null ? '' : ' gathering to-'+place(collect,table.seat);
+  return '<section class="arena" aria-label="میز بازی">'+players+
+    '<div class="pile'+gathering+'" aria-label="برگ‌های روی زمین">'+played+'</div>'+prompt+notice+'</section>';
 }
 
 export function previousTrick(table) {
@@ -158,34 +174,37 @@ function finish(table) {
   const again = table.mode === 'practice' ? button('تمرین دوباره','practice','primary') : button('انتخاب میز تازه','show-lobby','primary');
   return `${title('نتیجهٔ بازی')}${score(table)}
     <section class="panel finish">
-      <span class="medallion result-medal" aria-hidden="true">${won ? '♛' : '♠'}</span>
+      <span class="medallion result-medal ${won ? 'won' : 'lost'}" aria-hidden="true">${won ? '♛' : '×'}</span>
       <h2>${won ? 'تیم شما برد!' : 'تیم حریف برد.'}</h2><p class="muted">${reasons[table.reason] ?? ''}</p>
       ${again}
     </section>`;
 }
 
-export function tableView(table) {
-  if (table.status === 'waiting') return waiting(table);
+export function tableView(table,{ bot,playback=false,cue=null,arrival=null,collect=null } = {}) {
+  if (table.status === 'waiting') return waiting(table,bot);
   if (table.status !== 'active') return finish(table);
-  const myTurn = table.turn === table.seat;
+  const myTurn = !playback && table.turn === table.seat;
   const player = table.players.find(player => player.seat === table.turn);
   const phases = { cut:'کوپ ورق',choose:'انتخاب خال حکم',play:'انداختن برگ',bam:'ثبت کت یا بام' };
-  const instruction = myTurn ? 'نوبت توست' : 'نوبت '+text(player?.name);
+  const instruction = playback ? 'نمایش دست' : myTurn ? 'نوبت توست' : 'نوبت '+text(player?.name);
+  const playable = new Set(playback ? [] : table.legal);
+  const cards = table.hand;
   const hand = table.hand.length ? `<section class="panel hand">
     <div class="hand-heading"><h2>برگ‌های تو · ${fa(table.hand.length)}</h2>
     ${myTurn && table.phase === 'play' ? '<small class="good">یک برگ روشن را بزن</small>' : ''}</div>
-    <div class="hand-cards">${table.hand.map(id => card(id,{ pick:table.legal.includes(id),trump:table.trump })).join('')}</div>
+    <div class="hand-cards fan">${cards.map(id => card(id,{ pick:playable.has(id),trump:table.trump })).join('')}</div>
   </section>` : '';
   const controls = `<section class="panel">
       <div class="turnbar"><h2 class="${myTurn ? 'good' : ''}">${instruction}</h2>
       <span class="timer" data-deadline="${table.dueAt}" aria-label="زمان باقی‌مانده"></span></div>
       <p class="muted">${phases[table.phase]}</p>
       ${table.notice ? '<p class="inline-message">'+text(table.notice)+'</p>' : ''}
-      ${turnControls(table)}
-      ${table.vote ? move('رأی به پخش دوباره','vote',0) : ''}
-      ${table.lastTrick ? quiet('دیدن دست قبلی','last-trick') : ''}
+      ${playback ? '' : turnControls(table)}
+      ${!playback && table.vote ? move('رأی به پخش دوباره','vote',0) : ''}
+      ${!playback && table.lastTrick ? quiet('دیدن دست قبلی','last-trick') : ''}
     </section>`;
-  return title('میز '+modeNames[table.mode],quiet('انصراف','resign-check'))+score(table)+arena(table)+
+  const heading = 'میز '+modeNames[table.mode]+(table.level ? ' · '+fa(table.level) : '');
+  return title(heading,playback ? '' : quiet('انصراف','resign-check'))+score(table)+trickProgress(table)+arena(table,{cue,arrival,collect})+
     (table.phase === 'play' ? hand+controls : controls+hand);
 }
 
@@ -202,13 +221,12 @@ export function rankings(board, period, previous) {
     ${quiet(previous ? 'بازهٔ جاری' : 'بازهٔ قبلی','previous')}</div>
     <p class="muted">رتبهٔ شما ${board.myRank ? fa(board.myRank) : '—'}</p>
     <div class="rows">${entries || '<p class="muted">در این بازه هنوز نتیجهٔ رقابتی ثبت نشده.</p>'}</div>
-    ${board.gifts.length ? '<p class="muted">گیفت رتبه‌های ۱ تا ۳ · '+board.gifts.map(fa).join('، ')+' استارز پس از تأیید مدیر.</p>' : ''}
     </section>`;
 }
 
 export function profileView(profile) {
   if (!profile) return title('پروفایل')+loading();
-  const { user,stats,styles,history,receipts } = profile;
+  const { user,stats,styles,history } = profile;
   const total = Number(stats.wins)+Number(stats.losses);
   const rate = total ? fa(Math.round(100*stats.wins/total))+'٪' : '—';
   const recent = history.map(match => `<div class="row"><strong class="${match.won ? 'good' : 'bad'}">${match.won ? 'برد' : 'باخت'}</strong>
@@ -216,15 +234,9 @@ export function profileView(profile) {
   const themes = styles.map(theme => {
     const current = user.theme === theme.sku;
     const attr = 'data-sku="'+text(theme.sku)+'"';
-    let action = '<small>فروش بسته است</small>';
-    if (current) action = '<small class="good">فعال</small>';
-    else if (theme.owned) action = button('انتخاب','theme','',attr);
-    else if (theme.storeOpen) action = button(fa(theme.stars)+' ★','purchase','',attr);
+    const action = current ? '<small class="good">فعال</small>' : button('انتخاب','theme','',attr);
     return '<div class="row"><strong>'+text(theme.name)+'</strong>'+action+'</div>';
   }).join('');
-  const invoices = receipts.map(order => `<div class="row"><div class="title">
-    <strong>${text(order.title)} · ${fa(order.stars)} ★</strong>
-    <small>${text(order.date)} · <bdi>${text(order.id)}</bdi></small></div><small>${text(order.status)}</small></div>`).join('');
   return `${title('پروفایل',quiet('ویرایش','edit-check'))}
     <section class="panel">
       <div class="profile-intro"><span class="medallion" aria-hidden="true">♠</span><div>
@@ -239,7 +251,6 @@ export function profileView(profile) {
     </section>
     <section class="panel"><h2>آخرین بازی‌ها</h2><div class="rows">${recent || '<p class="muted">هنوز نتیجه‌ای ثبت نشده.</p>'}</div></section>
     <section class="panel"><h2>ظاهر میز</h2><div class="rows">${themes}</div></section>
-    ${profile.starsEnabled ? '<section class="panel"><h2>رسیدها</h2><div class="rows">'+(invoices || '<p class="muted">رسیدی ثبت نشده.</p>')+'</div></section>' : ''}
     <div class="actions">${quiet('بازخورد ناشناس','feedback')}${quiet('راهنمای بازی','rules')}</div>`;
 }
 

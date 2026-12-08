@@ -1,0 +1,9 @@
+{
+  "name": "miz-hokm-browser-installer",
+  "private": true,
+  "version": "3.0.0",
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": { "build": "node scripts/check.mjs" },
+  "dependencies": { "@libsql/client": "0.18.0" }
+}

@@ -1,0 +1,64 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Db } from './tables.js';
+
+// The gameplay code uses the same prepared-statement interface as the live D1 app.
+export function gameDb(client) {
+  const binding = {
+    prepare(sql) {
+      return { bind(...args) {
+        const query = { sql,args };
+        return {
+          query,
+          async first() { return (await client.execute(query)).rows[0] ?? null; },
+          async all() { return { results:(await client.execute(query)).rows }; },
+          async run() { return { meta:{ changes:(await client.execute(query)).rowsAffected } }; },
+        };
+      }};
+    },
+    batch(statements) { return client.batch(statements.map(item => item.query),'write'); },
+  };
+  return new Db(binding);
+}
+
+export async function readInstallation(client, botId, origin) {
+  try {
+    const result = await client.execute({
+      sql:'SELECT username,webhook_secret,connected_at FROM hokm_browser_install WHERE bot_id=? AND origin=?',
+      args:[botId,origin],
+    });
+    return result.rows[0] ?? null;
+  } catch (error) {
+    if (/no such table:\s*(?:main\.)?hokm_browser_install\b/i.test(String(error?.message))) return null;
+    throw error;
+  }
+}
+
+export async function migrate(client) {
+  const source = await readFile(join(process.cwd(),'drizzle/0000_hokm.sql'),'utf8');
+  const schema = source.split('--> statement-breakpoint').map(statement => statement.trim()).filter(Boolean);
+  for (let attempt=0;attempt<3;attempt++) {
+    const [queue, feedback, oldLevels] = await client.batch([
+      'PRAGMA table_info(queue)',
+      'PRAGMA table_info(feedback)',
+      "SELECT name FROM sqlite_schema WHERE type='table' AND name='queue_levels'",
+    ],'read');
+    const upgrade = [];
+    if (queue.rows.length && !queue.rows.some(row => row.name === 'level')) {
+      upgrade.push('ALTER TABLE queue ADD COLUMN level INTEGER NOT NULL DEFAULT 25 CHECK(level BETWEEN 25 AND 1000 AND level % 25 = 0)');
+      if (oldLevels.rows.length) {
+        upgrade.push('UPDATE queue SET level=COALESCE((SELECT level FROM queue_levels WHERE user_id=queue.user_id),25)');
+      }
+    }
+    if (feedback.rows.length && !feedback.rows.some(row => row.name === 'kind')) {
+      upgrade.push("ALTER TABLE feedback ADD COLUMN kind TEXT NOT NULL DEFAULT 'feedback'");
+    }
+    try {
+      await client.batch([...upgrade,...schema],'write');
+      return;
+    } catch (error) {
+      const collision = /duplicate column name|SQLITE_BUSY|SQLITE_LOCKED/i.test(String(error?.message));
+      if (!collision || attempt === 2) throw error;
+    }
+  }
+}
