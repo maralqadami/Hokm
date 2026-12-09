@@ -325,10 +325,50 @@ textarea { min-height: 85px; resize: vertical; }
 .avatar-choice { display: grid; justify-items: center; gap: 3px; padding: 7px 3px; border: 1px solid #94725961; border-radius: 12px; background: #211914; color: #f5dec5; font-size: .78rem; }
 .avatar-choice[aria-pressed="true"] { border-color: #e6b778; background: #3a281c; color: #ffe3a7; }
 .avatar-choice .face { width: min(100%,55px); }
-.wallet-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wallet-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .wallet-box > * + * { margin-block-start: 0; }
-.wallet-box strong { display: block; font-size: 1.5rem; color: var(--gold); }
-.wallet-box small { display: block; color: var(--muted); }
+.player-id { font-size: .79rem; }
+.shop-tabs { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; }
+.shop-tabs .button { padding-inline: 5px; font-size: .86rem; }
+.manx-store { display: grid; gap: 12px; }
+.manx-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.manx-pack {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+  padding: clamp(10px,3vw,16px);
+  background: radial-gradient(ellipse at 14% 0,#543321,transparent 65%), var(--surface);
+}
+.manx-pack h2 { font-size: 1.08rem; }
+.manx-pack p { color: var(--muted); font-size: .84rem; }
+.manx-pack .button { width: 100%; margin-block-start: 5px; padding-inline: 5px; }
+.manx-symbol {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  aspect-ratio: 1;
+  border: 1px solid #f3c98c;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 20%,#f0c387,#986945 80%);
+  box-shadow: inset 0 0 0 3px #8c5734,0 4px 10px #0005;
+  color: #2f1e12;
+  font: 800 17px Georgia,serif;
+}
+.request-network, .request-values > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.request-network, .request-values { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.request-network strong, .request-values dd { margin: 0; color: var(--gold); }
+.request-values { margin-block: 0; }
+.request-values > div + div { margin-block-start: 5px; }
+.request-list { display: grid; gap: 10px; }
+.request-item { padding: 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+.request-item .section-title { flex-wrap: wrap; align-items: start; margin: 0; }
+.request-item h3, .request-message, .wallet-address { overflow-wrap: anywhere; }
+.request-message { white-space: pre-wrap; }
+.request-status { color: var(--gold); font-size: .78rem; }
+.request-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; font-size: .78rem; }
+.request-meta bdi, .wallet-address { font-family: ui-monospace,monospace; }
+.request-item .actions { margin-block-start: 8px; }
+.request-tabs { margin-block-end: 8px; }
 .shop-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 .shop-tile { overflow: hidden; min-width: 0; border: 1px solid #98734f80; border-radius: 14px; background: linear-gradient(145deg,#302216,#211813); }
 .shop-preview { isolation: isolate; position: relative; display: grid; place-items: center; height: clamp(112px,38vw,155px); overflow: hidden; background: radial-gradient(ellipse at 45% 88%,#634321,#251a14 70%); }
@@ -359,4 +399,7 @@ body[data-deck="etched"] .play-stage, [data-card-style="etched"] { --card-paper:
 body[data-deck="parchment"] .play-stage, [data-card-style="parchment"] { --card-paper:linear-gradient(139deg,#f5e3b9,#d4b992); --card-ink:#352920; --card-red:#7a261b; }
 body[data-deck="ash-deck"] .play-stage, [data-card-style="ash-deck"] { --card-paper:linear-gradient(147deg,#3d3630,#211a17); --card-ink:#fff5e3; --card-red:#ff9a85; }
 body[data-deck="ember-deck"] .play-stage, [data-card-style="ember-deck"] { --card-paper:linear-gradient(146deg,#ffe4b1,#c69564); --card-ink:#2b1d17; --card-red:#7a1d21; }
-@media (min-width: 680px) { .shop-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (min-width: 680px) {
+  .shop-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .manx-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}

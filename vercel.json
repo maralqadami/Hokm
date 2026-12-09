@@ -12,7 +12,7 @@
     },
     "api/miniapp.js": {
       "maxDuration": 30,
-      "includeFiles": "drizzle/0001_hokx_looks.sql"
+      "includeFiles": "drizzle/*.sql"
     },
     "api/telegram.js": {
       "maxDuration": 20,

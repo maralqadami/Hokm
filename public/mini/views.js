@@ -1,5 +1,8 @@
 import { card, suitNames, suits } from './cards.js?v=4';
 import { allLooks, avatars, safeAvatar } from './looks.js?v=4';
+import {
+  amountLabel, manxPackages, manxRate, requestNames, requestStatuses, withdrawalNetwork,
+} from './requests.js?v=5';
 
 const escapeMap = { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' };
 export const text = value => String(value ?? '').replace(/[&<>"']/g,char => escapeMap[char]);
@@ -225,7 +228,7 @@ export function rankings(board, period, previous) {
     </section>`;
 }
 
-const categories = { table:'میزها', deck:'کارت‌ها', avatar:'آواتارها' };
+const categories = { manx:'منکس', table:'میزها', deck:'کارت‌ها', avatar:'آواتارها' };
 
 function avatarChoices(items) {
   return `<div class="avatar-grid">${items.map(item => `<button type="button" class="avatar-choice" data-action="choose-look" data-type="avatar" data-sku="${item.id}"
@@ -244,18 +247,112 @@ function shopTile(item) {
     <h2>${text(item.name)}</h2><p>${text(item.detail)}</p>${action}</div></article>`;
 }
 
-export function shopView(shop, category) {
+function manxShop(signedIn) {
+  const packs = manxPackages.map(toman => `<article class="panel manx-pack">
+    <span class="manx-symbol" aria-hidden="true">M</span>
+    <h2>${amountLabel(toman/manxRate)} منکس</h2>
+    <p>${amountLabel(toman)} تومان</p>
+    ${button('انتخاب بسته','manx-package','','data-toman="'+toman+'"')}
+  </article>`).join('');
+  return `<section class="manx-store">
+    <div class="section-title"><h2>شارژ منکس</h2>${signedIn ? button('درخواست‌های من','request-history','','data-type="topup"') : ''}</div>
+    <div class="manx-grid">${packs}</div>
+    <form class="panel" data-form="manx-custom">
+      <label>مبلغ دلخواه به تومان
+        <input name="toman" inputmode="numeric" maxlength="24" autocomplete="off" placeholder="مثلاً ۲٬۵۰۰٬۰۰۰"
+          aria-describedby="manx-custom-help" required>
+      </label>
+      <p class="muted" id="manx-custom-help">مبلغ بالاتر از ۲٬۰۰۰٬۰۰۰ تومان، به مضرب ۱٬۰۰۰ تومان</p>
+      <button class="button primary" type="submit">ادامهٔ درخواست شارژ</button>
+    </form>
+  </section>`;
+}
+
+export function shopView(shop, category, signedIn = false) {
   const labels = Object.entries(categories).map(([type,label]) => button(label,'shop-tab','','data-type="'+type+'" aria-pressed="'+(type===category)+'"')).join('');
   const items = shop?.looks?.items ?? allLooks.map(item => ({...item,owned:item.free,selected:false}));
   const choices = shop?.looks?.avatars ?? avatars.map((name,id)=>({name,id,selected:false}));
+  const skins = () => '<div class="shop-grid">'+items.filter(item=>item.type===category).map(shopTile).join('')+'</div>';
+  const content = category === 'manx' ? manxShop(signedIn) : category === 'avatar' ? avatarChoices(choices) : skins();
   return `${title('فروشگاه هوکس')}
     <div class="segment shop-tabs" aria-label="دسته‌های فروشگاه">${labels}</div>
-    ${category === 'avatar' ? avatarChoices(choices) : '<div class="shop-grid">'+items.filter(item=>item.type===category).map(shopTile).join('')+'</div>'}`;
+    ${content}`;
+}
+
+export function topupForm({toman,manx}) {
+  return `<form data-form="request-submit" data-type="topup">
+    <input type="hidden" name="toman" value="${toman}">
+    <dl class="request-values"><div><dt>تعداد منکس</dt><dd>${amountLabel(manx)}</dd></div>
+      <div><dt>مبلغ درخواست</dt><dd>${amountLabel(toman)} تومان</dd></div></dl>
+    <p class="muted">درخواست برای بررسی به پشتیبانی می‌رسد.</p>
+    <button class="button primary" type="submit">ثبت درخواست شارژ</button>
+  </form>`;
+}
+
+export function withdrawalForm() {
+  return `<form data-form="request-submit" data-type="withdrawal">
+    <p class="request-network"><span>شبکهٔ دریافت</span><strong dir="ltr">TRON · ${withdrawalNetwork}</strong></p>
+    <label>آدرس کیف پول ترون<input name="address" dir="ltr" maxlength="34" placeholder="T…"
+      autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    <label>تعداد منکس برای برداشت<input name="manx" inputmode="numeric" maxlength="24"
+      autocomplete="off" placeholder="مثلاً ۲۰۰" required></label>
+    <button class="button primary" type="submit">ثبت درخواست برداشت</button>
+  </form>
+  ${button('درخواست‌های برداشت من','request-history','','data-type="withdrawal"')}`;
+}
+
+export function ticketForm() {
+  return `<form data-form="request-submit" data-type="ticket">
+    <label>عنوان<input name="subject" minlength="3" maxlength="100" required></label>
+    <label>شرح مشکل<textarea name="message" minlength="8" maxlength="1500" rows="4" required></textarea></label>
+    <button class="button primary" type="submit">ارسال تیکت</button>
+  </form>
+  ${button('تیکت‌های من','request-history','','data-type="ticket"')}`;
+}
+
+function requestContent(item) {
+  switch (item.kind) {
+    case 'topup': return `<p>${amountLabel(item.manx)} منکس · ${amountLabel(item.toman)} تومان</p>`;
+    case 'withdrawal': return `<p>${amountLabel(item.manx)} منکس · <bdi>${text(item.network)}</bdi></p>
+      <p><bdi class="wallet-address">${text(item.address)}</bdi></p>`;
+    case 'ticket': return `<p class="request-message">${text(item.message)}</p>`;
+    default: return '';
+  }
+}
+
+function requestEntry(item,staff) {
+  const label = item.kind === 'ticket' ? item.subject : requestNames[item.kind];
+  const reviewAttrs = 'data-id="'+item.id+'" data-status="review"';
+  const closeAttrs = 'data-id="'+item.id+'" data-status="closed"';
+  return `<article class="request-item">
+    <div class="section-title"><h3>${text(label)}</h3><span class="request-status">${text(requestStatuses[item.status])}</span></div>
+    <p class="muted request-meta"><bdi>${text(item.reference)}</bdi><span>${text(item.date)}</span></p>
+    ${staff ? '<p class="muted">'+text(item.player)+' · '+amountLabel(item.userId)+'</p>' : ''}
+    ${requestContent(item)}
+    ${staff && item.status !== 'closed' ? '<div class="actions">'+
+      (item.status === 'pending' ? button('در حال پیگیری','review-request','',reviewAttrs) : '')+
+      button('بستن درخواست','review-request','',closeAttrs)+'</div>' : ''}
+  </article>`;
+}
+
+export function requestReceipt(item) {
+  return requestEntry(item,false)+button('نمایش درخواست‌های من','request-history','','data-type="'+item.kind+'"');
+}
+
+export function requestHistory(data,{ type,staff = false,closed = false }) {
+  const attrs = staff ? 'data-closed="'+closed+'"' : 'data-type="'+type+'"';
+  const next = data.cursor ? button('درخواست‌های قدیمی‌تر',staff ? 'request-inbox' : 'request-history','',
+    attrs+' data-before="'+data.cursor+'"') : '';
+  const tabs = staff ? '<div class="segment request-tabs">'+
+    button('در جریان','request-inbox','','data-closed="false" aria-pressed="'+!closed+'"')+
+    button('بسته‌شده','request-inbox','','data-closed="true" aria-pressed="'+closed+'"')+'</div>' : '';
+  return tabs+`<div class="request-list">${data.items.map(item => requestEntry(item,staff)).join('') ||
+    '<p class="muted">درخواستی ثبت نشده است.</p>'}</div>`+next;
 }
 
 export function profileView(profile) {
   if (!profile) return title('پروفایل')+loading();
-  const { user,stats,looks,history } = profile;
+  const { user,stats,looks,history,playerId,requestReviewer } = profile;
   const total = Number(stats.wins)+Number(stats.losses);
   const rate = total ? fa(Math.round(100*stats.wins/total))+'٪' : '—';
   const recent = history.map(match => `<div class="row"><strong class="${match.won ? 'good' : 'bad'}">${match.won ? 'برد' : 'باخت'}</strong>
@@ -264,6 +361,7 @@ export function profileView(profile) {
     <section class="panel profile-panel">
       <div class="profile-intro">${portrait(user.avatar,'profile-face')}<div>
         <h2>${text(user.name)}</h2>${user.alias ? '<p class="alias"><bdi>@'+text(user.alias)+'</bdi></p>' : ''}
+        ${playerId ? '<p class="muted player-id">شناسهٔ بازیکن <bdi>'+text(playerId)+'</bdi></p>' : ''}
       </div></div>
       ${user.bio ? '<p class="pitch">'+text(user.bio)+'</p>' : ''}
       <div class="metrics">
@@ -273,7 +371,14 @@ export function profileView(profile) {
       </div>
     </section>
     <section class="panel"><div class="section-title"><h2>آواتار</h2></div>${avatarChoices(looks.avatars)}</section>
-    <section class="panel wallet-box"><div><h2>موجودی منکس</h2><strong aria-label="غیرفعال">—</strong><small>کیف پول غیرفعال است</small></div>${button('برداشت‌ها','wallet-history')}</section>
+    <section class="panel wallet-box"><h2>منکس</h2>
+      <div class="actions">${button('درخواست شارژ','open-manx')}${button('برداشت‌ها','wallet-history')}</div>
+    </section>
+    <section class="panel wallet-box"><h2>پشتیبانی</h2>
+      <div class="actions">${button('تیکت پشتیبانی','open-ticket')}
+        ${requestReviewer ? button('صندوق درخواست‌ها','request-inbox') : ''}
+      </div>
+    </section>
     <section class="panel"><h2>آخرین بازی‌ها</h2><div class="rows">${recent || '<p class="muted">هنوز نتیجه‌ای ثبت نشده.</p>'}</div></section>
     <div class="actions">${quiet('ظاهر میز و کارت','open-shop')}${quiet('بازخورد ناشناس','feedback')}${quiet('راهنمای بازی','rules')}</div>`;
 }

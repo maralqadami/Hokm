@@ -1,10 +1,12 @@
 import {
   access, activeTable, emptyTable, fa, friendRows, inviteLink, loading, lobby, previousTrick,
-  portrait, profileView, rankings, shopView, tableView, text,
-} from './views.js?v=4';
+  portrait, profileView, rankings, requestHistory, requestReceipt, shopView, tableView, text,
+  ticketForm, topupForm, withdrawalForm,
+} from './views.js?v=5';
 import { cardOrigin, frameTime, runMotion } from './motion.js?v=4';
 import { suitNames } from './cards.js?v=4';
 import { safeDeck, safeTheme } from './looks.js?v=4';
+import { manxPackages, requestNames, topupAmount } from './requests.js?v=5';
 
 const tg = window.Telegram?.WebApp;
 const params = new URLSearchParams(location.search);
@@ -103,7 +105,7 @@ function render() {
     bot:state.bot,playback:Boolean(replay),cue,
   }) : emptyTable(state);
   else if (state.screen === 'rank') markup = rankings(state.board,state.period,state.previous);
-  else if (state.screen === 'store') markup = shopView(state.shop,state.category);
+  else if (state.screen === 'store') markup = shopView(state.shop,state.category,true);
   else markup = profileView(state.profile);
 
   main.innerHTML = markup;
@@ -579,6 +581,50 @@ function payForLook(sku) {
   });
 }
 
+function confirmTopup(value,custom = false) {
+  const amount = topupAmount(value);
+  if (!amount || (custom && amount.toman <= manxPackages.at(-1))) {
+    showToast('مبلغ دلخواه باید بیشتر از ۲٬۰۰۰٬۰۰۰ تومان و به مضرب ۱٬۰۰۰ تومان باشد.');
+    return;
+  }
+  if (needPlayer()) showSheet('درخواست شارژ منکس',topupForm(amount));
+}
+
+function openRequestList(attrs,staff = false) {
+  if (state.busy || !needPlayer()) return;
+  const type = attrs.type;
+  if (!staff && !Object.hasOwn(requestNames,type)) return;
+  const closed = attrs.closed === 'true';
+  const action = staff ? 'request-inbox' : 'request-list';
+  const title = staff ? 'صندوق درخواست‌ها' : ({
+    topup:'درخواست‌های شارژ من',withdrawal:'درخواست‌های برداشت من',ticket:'تیکت‌های من',
+  })[type];
+  showSheet(title,loading());
+  const placeholder = sheetContent.firstElementChild;
+  return run(action,{ kind:type,closed,before:attrs.before },data => {
+    if (sheet.open && sheetContent.firstElementChild === placeholder) {
+      showSheet(title,requestHistory(data,{ type,staff,closed }));
+    }
+  });
+}
+
+async function submitRequestForm(form,fields) {
+  if (state.busy) return;
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  form.dataset.key ||= crypto.randomUUID();
+  try {
+    await run('request-submit',{
+      kind:form.dataset.type,key:form.dataset.key,...Object.fromEntries(fields),
+    },data => {
+      if (sheet.open && form.isConnected) showSheet('درخواست ثبت شد',requestReceipt(data.request));
+      else showToast('درخواست ثبت شد.');
+    });
+  } finally {
+    submit.disabled = false;
+  }
+}
+
 function dispatch(action, attrs) {
   switch (action) {
     case 'close': return closeSheet();
@@ -589,14 +635,27 @@ function dispatch(action, attrs) {
     case 'show-table': return openScreen('table');
     case 'show-lobby': return openScreen('lobby');
     case 'open-shop': return openScreen('store');
+    case 'open-manx': state.category = 'manx'; return openScreen('store');
     case 'shop-tab':
-      if (['table','deck','avatar'].includes(attrs.type)) { state.category = attrs.type; render(); }
+      if (['manx','table','deck','avatar'].includes(attrs.type)) { state.category = attrs.type; render(); }
       return;
     case 'choose-look':
       return run('choose-look',{type:attrs.type,sku:attrs.type==='avatar' ? Number(attrs.sku) : attrs.sku},setProfile);
     case 'buy-look': return payForLook(attrs.sku);
+    case 'manx-package': return confirmTopup(attrs.toman);
     case 'wallet-history':
-      return showSheet('برداشت‌ها','<p class="inline-message">برداشت منکس در این نسخه فعال نیست.</p>');
+      if (needPlayer()) showSheet('برداشت‌ها',withdrawalForm());
+      return;
+    case 'open-ticket':
+      if (needPlayer()) showSheet('تیکت پشتیبانی',ticketForm());
+      return;
+    case 'request-history': return openRequestList(attrs);
+    case 'request-inbox': return openRequestList(attrs,true);
+    case 'review-request':
+      return run('request-review',{ id:attrs.id,status:attrs.status },async () => {
+        const data = await request('request-inbox');
+        if (sheet.open) showSheet('صندوق درخواست‌ها',requestHistory(data,{staff:true}));
+      });
     case 'game-menu': {
       const table = state.table;
       const last = table?.lastTrick ? sheetButton('دست قبلی','last-trick') : '';
@@ -658,6 +717,8 @@ document.addEventListener('submit',event => {
   if (!action) return;
   event.preventDefault();
   const fields = new FormData(form);
+  if (action === 'manx-custom') confirmTopup(fields.get('toman'),true);
+  if (action === 'request-submit') void submitRequestForm(form,fields);
   if (action === 'join') void play('join',{ code:parseInvite(fields.get('code')) });
   if (action === 'queue') void play('queue',{ level:state.level });
   if (action === 'edit') void run('edit',{ field:form.dataset.field,value:fields.get('value') },setProfile);

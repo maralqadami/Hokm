@@ -39,20 +39,26 @@ async function readSql(filename) {
   return source.split('--> statement-breakpoint').map(statement => statement.trim()).filter(Boolean);
 }
 
-const migratedLooks = new WeakMap();
-export function ensureLooks(client) {
-  if (!migratedLooks.has(client)) {
+function prepareFeature(filename, table) {
+  const migrations = new WeakMap();
+  return client => {
+    if (migrations.has(client)) return migrations.get(client);
     const ready = (async () => {
-      const existing = await client.execute("SELECT 1 FROM sqlite_schema WHERE name='hokx_skin_receipts' AND type='table'");
-      if (!existing.rows.length) await client.batch(await readSql('0001_hokx_looks.sql'),'write');
-    })().catch(error => { migratedLooks.delete(client); throw error; });
-    migratedLooks.set(client,ready);
-  }
-  return migratedLooks.get(client);
+      const existing = await client.execute({ sql:"SELECT 1 FROM sqlite_schema WHERE name=? AND type='table'",args:[table] });
+      if (!existing.rows.length) await client.batch(await readSql(filename),'write');
+    })().catch(error => { migrations.delete(client); throw error; });
+    migrations.set(client,ready);
+    return ready;
+  };
 }
 
+export const ensureLooks = prepareFeature('0001_hokx_looks.sql','hokx_skin_receipts');
+export const ensureRequests = prepareFeature('0002_hokx_requests.sql','hokx_requests');
+
 export async function migrate(client) {
-  const schema = [...await readSql('0000_hokm.sql'),...await readSql('0001_hokx_looks.sql')];
+  const schema = (await Promise.all([
+    readSql('0000_hokm.sql'),readSql('0001_hokx_looks.sql'),readSql('0002_hokx_requests.sql'),
+  ])).flat();
   for (let attempt=0;attempt<3;attempt++) {
     const [queue, feedback, oldLevels] = await client.batch([
       'PRAGMA table_info(queue)',

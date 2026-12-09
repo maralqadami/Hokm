@@ -5,6 +5,7 @@ import { modes, playerName, Tables } from './tables.js';
 import { safeAvatar } from '../public/mini/looks.js';
 import { chooseLook, readAppearance, storeLooks } from './appearance.js';
 import { createSkinInvoice } from './stars.js';
+import { inboxRequests, playerRequests, requestReviewer, reviewRequest, submitRequest } from './requests.js';
 
 const inviteCode = /^[a-f0-9]{12}$/;
 const moveNames = new Set(['cut','trump','card','redeal','vote','bam','resign']);
@@ -100,13 +101,14 @@ async function snapshot(db, tables, userId, gameId) {
   };
 }
 
-async function profile(db, user, stars) {
+async function profile(db, user, stars, reviewers) {
   const stats = await db.one('SELECT COALESCE(SUM(won),0) wins,COALESCE(SUM(1-won),0) losses FROM results WHERE user_id=?',user.id);
   const rows = await db.all('SELECT r.won,r.finished_at,g.mode FROM results r JOIN games g ON g.id=r.game_id '+
     'WHERE r.user_id=? ORDER BY r.finished_at DESC,r.game_id DESC LIMIT 10',user.id);
   const looks = await storeLooks(db,user,stars);
   return {
     user:await playerSummary(db,user),stats,looks,
+    playerId:user.id, requestReviewer:requestReviewer(user.id,reviewers),
     styles:looks.items.filter(item => item.type==='table' && item.owned).map(({sku,name}) => ({sku,name})),
     history:rows.map(row => ({ won:Boolean(row.won),mode:modes[row.mode],date:stamp(row.finished_at) })),
   };
@@ -161,7 +163,7 @@ async function tableAction(tables, name, input, id) {
   return snapshot(tables.db,tables,id,name === 'move' ? input.gameId : null);
 }
 
-export async function miniAction({ db, bot, now, identity, stars }, input) {
+export async function miniAction({ db, bot, now, identity, stars, reviewers }, input) {
   const name = input.action;
   const tables = new Tables(db,now);
   const id = identity.id;
@@ -185,9 +187,15 @@ export async function miniAction({ db, bot, now, identity, stars }, input) {
   const user = await db.one('SELECT * FROM users WHERE id=?',id);
   if (!user) throw new MiniAppError(401,'میز حکم را دوباره از تلگرام باز کن.');
   if (tableActions.has(name)) return tableAction(tables,name,input,id);
-  if (name === 'profile') return profile(db,user,stars);
+  if (name === 'profile') return profile(db,user,stars,reviewers);
   if (name === 'store') return { user:await playerSummary(db,user),looks:await storeLooks(db,user,stars) };
   if (name === 'buy-look') return createSkinInvoice(db,id,input.sku,stars,now);
+  if (name === 'request-submit') return submitRequest(db,id,input,now);
+  if (name === 'request-list') return playerRequests(db,id,input);
+  if (name === 'request-inbox' || name === 'request-review') {
+    if (!requestReviewer(id,reviewers)) throw new MiniAppError(403,'صندوق درخواست‌ها فقط برای پشتیبانی است.');
+    return name === 'request-inbox' ? inboxRequests(db,input) : reviewRequest(db,id,input,now);
+  }
   if (name === 'feedback') {
     if (typeof input.message !== 'string') throw new MiniAppError(400,'متن بازخورد را بنویس.');
     const content = shortText(input.message,700);
@@ -205,5 +213,5 @@ export async function miniAction({ db, bot, now, identity, stars }, input) {
   } else if (name === 'theme' || name === 'choose-look') {
     await chooseLook(db,id,{type:name==='theme' ? 'table' : input.type,sku:input.sku});
   } else throw new MiniAppError(400,'این درخواست در میز حکم شناخته نشد.');
-  return profile(db,await db.one('SELECT * FROM users WHERE id=?',id),stars);
+  return profile(db,await db.one('SELECT * FROM users WHERE id=?',id),stars,reviewers);
 }

@@ -3,7 +3,7 @@ import { GameError } from './game.js';
 import { MiniAppError, miniAction, verifyMiniUser } from './miniapp.js';
 import { HttpError, json, matchSecret, readJson } from './http.js';
 import { skinPaymentUpdate, starSettings } from './stars.js';
-import { ensureLooks, gameDb, readInstallation } from './storage.js';
+import { ensureLooks, ensureRequests, gameDb, readInstallation } from './storage.js';
 
 export async function miniApp(request, runtime) {
   const method = request.method;
@@ -21,8 +21,9 @@ export async function miniApp(request, runtime) {
     const input = await readJson(request,8192);
     if (typeof input.action !== 'string') throw new HttpError(400,'درخواست معتبر نیست.');
     await ensureLooks(client);
+    if (input.action.startsWith('request-')) await ensureRequests(client);
     const stars = starSettings(runtime.starPrices,runtime.starSupport,runtime.telegram,runtime.origin);
-    return json(await miniAction({db:gameDb(client),bot:config.username,now,identity,stars},input));
+    return json(await miniAction({db:gameDb(client),bot:config.username,now,identity,stars,reviewers:runtime.requestReviewers},input));
   } catch (error) {
     if (error instanceof MiniAppError || error instanceof HttpError) return json({error:error.message},error.status);
     if (error instanceof GameError) return json({error:error.message},409);
