@@ -2,10 +2,11 @@ import { periodNames, periodStart, periodTitle, shortText, stamp } from './core.
 import { canRulerRedeal, GameError, legalCards, voteOpen } from './game.js';
 import { changePlayerField, findPlayer, registerPlayer, validUserId } from './player.js';
 import { modes, playerName, Tables } from './tables.js';
-import { safeAvatar } from '../public/mini/looks.js';
+import { builtInLook, lookArt, safeAvatar } from '../public/mini/looks.js';
 import { chooseLook, readAppearance, storeLooks } from './appearance.js';
 import { createSkinInvoice } from './stars.js';
-import { inboxRequests, playerRequests, requestReviewer, reviewRequest, submitRequest } from './requests.js';
+import { inboxRequests, networks, playerRequests, requestReviewer, reviewRequest, submitRequest } from './requests.js';
+import { leavePresence, touchPresence } from './presence.js';
 
 const inviteCode = /^[a-f0-9]{12}$/;
 const moveNames = new Set(['cut','trump','card','redeal','vote','bam','resign']);
@@ -57,6 +58,12 @@ async function playerSummary(db,user) {
   return { name:playerName(user),nickname:user.nickname,alias:user.alias,bio:user.bio,...await readAppearance(db,user) };
 }
 
+function playerFace(row) {
+  const sku = row.avatar_sku ?? 'avatar-'+safeAvatar(row.avatar);
+  return {avatar:row.has_image ? safeAvatar(sku) : safeAvatar(builtInLook(sku)?.id ?? row.avatar),
+    avatarArt:row.has_image ? lookArt(sku,row.image_revision) : null};
+}
+
 async function tableState(tables, game, userId) {
   if (!game) return null;
   const members = await tables.members(game.id);
@@ -68,7 +75,7 @@ async function tableState(tables, game, userId) {
     seat:me.seat, owner:game.owner_id === userId,
     players:members.map(row => ({
       seat:row.seat, name:row.user_id === null ? 'ربات '+(row.seat+1) : playerName(row),
-      bot:row.user_id === null, avatar:row.user_id === null ? row.seat : safeAvatar(row.avatar),
+      bot:row.user_id === null, ...(row.user_id === null ? {avatar:row.seat} : playerFace(row)),
     })),
   };
   if (game.status === 'waiting') table.code = game.code;
@@ -101,13 +108,13 @@ async function snapshot(db, tables, userId, gameId) {
   };
 }
 
-async function profile(db, user, stars, reviewers) {
+async function profile(db, user, stars, reviewers, now) {
   const stats = await db.one('SELECT COALESCE(SUM(won),0) wins,COALESCE(SUM(1-won),0) losses FROM results WHERE user_id=?',user.id);
   const rows = await db.all('SELECT r.won,r.finished_at,g.mode FROM results r JOIN games g ON g.id=r.game_id '+
     'WHERE r.user_id=? ORDER BY r.finished_at DESC,r.game_id DESC LIMIT 10',user.id);
-  const looks = await storeLooks(db,user,stars);
+  const looks = await storeLooks(db,user,stars,now);
   return {
-    user:await playerSummary(db,user),stats,looks,
+    user:{name:playerName(user),nickname:user.nickname,alias:user.alias,bio:user.bio,...looks.appearance},stats,looks,
     playerId:user.id, requestReviewer:requestReviewer(user.id,reviewers),
     styles:looks.items.filter(item => item.type==='table' && item.owned).map(({sku,name}) => ({sku,name})),
     history:rows.map(row => ({ won:Boolean(row.won),mode:modes[row.mode],date:stamp(row.finished_at) })),
@@ -123,7 +130,7 @@ async function board(tables, input, userId) {
   return {
     date:periodTitle(kind,boundary), myRank:mine?.position ?? null,
     rows:rows.map(row => ({
-      name:playerName(row),rank:row.position,wins:row.wins,losses:row.losses,mine:row.user_id === userId,avatar:safeAvatar(row.avatar),
+      name:playerName(row),rank:row.position,wins:row.wins,losses:row.losses,mine:row.user_id === userId,...playerFace(row),
     })),
   };
 }
@@ -169,6 +176,7 @@ export async function miniAction({ db, bot, now, identity, stars, reviewers }, i
   const id = identity.id;
   if (name === 'init') {
     const user = await registerPlayer(db,identity,now);
+    await touchPresence(db,id,input.session,now);
     await tables.expire(id);
     return { user:await playerSummary(db,user),bot,...await snapshot(db,tables,id,null) };
   }
@@ -187,11 +195,20 @@ export async function miniAction({ db, bot, now, identity, stars, reviewers }, i
   const user = await db.one('SELECT * FROM users WHERE id=?',id);
   if (!user) throw new MiniAppError(401,'میز حکم را دوباره از تلگرام باز کن.');
   if (tableActions.has(name)) return tableAction(tables,name,input,id);
-  if (name === 'profile') return profile(db,user,stars,reviewers);
-  if (name === 'store') return { user:await playerSummary(db,user),looks:await storeLooks(db,user,stars) };
+  if (name === 'presence') {
+    if (input.leave===true) return leavePresence(db,id,input.session,now);
+    await touchPresence(db,id,input.session,now);
+    return {ok:true};
+  }
+  if (name === 'profile') return profile(db,user,stars,reviewers,now);
+  if (name === 'store') {
+    const looks = await storeLooks(db,user,stars,now);
+    return { user:{name:playerName(user),nickname:user.nickname,alias:user.alias,bio:user.bio,...looks.appearance},looks };
+  }
   if (name === 'buy-look') return createSkinInvoice(db,id,input.sku,stars,now);
   if (name === 'request-submit') return submitRequest(db,id,input,now);
   if (name === 'request-list') return playerRequests(db,id,input);
+  if (name === 'request-networks') return {networks:await networks(db)};
   if (name === 'request-inbox' || name === 'request-review') {
     if (!requestReviewer(id,reviewers)) throw new MiniAppError(403,'صندوق درخواست‌ها فقط برای پشتیبانی است.');
     return name === 'request-inbox' ? inboxRequests(db,input) : reviewRequest(db,id,input,now);
@@ -213,5 +230,5 @@ export async function miniAction({ db, bot, now, identity, stars, reviewers }, i
   } else if (name === 'theme' || name === 'choose-look') {
     await chooseLook(db,id,{type:name==='theme' ? 'table' : input.type,sku:input.sku});
   } else throw new MiniAppError(400,'این درخواست در میز حکم شناخته نشد.');
-  return profile(db,await db.one('SELECT * FROM users WHERE id=?',id),stars,reviewers);
+  return profile(db,await db.one('SELECT * FROM users WHERE id=?',id),stars,reviewers,now);
 }

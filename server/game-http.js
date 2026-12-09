@@ -3,7 +3,7 @@ import { GameError } from './game.js';
 import { MiniAppError, miniAction, verifyMiniUser } from './miniapp.js';
 import { HttpError, json, matchSecret, readJson } from './http.js';
 import { skinPaymentUpdate, starSettings } from './stars.js';
-import { ensureLooks, ensureRequests, gameDb, readInstallation } from './storage.js';
+import { ensureControl, ensureLooks, ensureRequests, gameDb, readInstallation } from './storage.js';
 
 export async function miniApp(request, runtime) {
   const method = request.method;
@@ -21,7 +21,8 @@ export async function miniApp(request, runtime) {
     const input = await readJson(request,8192);
     if (typeof input.action !== 'string') throw new HttpError(400,'درخواست معتبر نیست.');
     await ensureLooks(client);
-    if (input.action.startsWith('request-')) await ensureRequests(client);
+    await ensureRequests(client);
+    await ensureControl(client);
     const stars = starSettings(runtime.starPrices,runtime.starSupport,runtime.telegram,runtime.origin);
     return json(await miniAction({db:gameDb(client),bot:config.username,now,identity,stars,reviewers:runtime.requestReviewers},input));
   } catch (error) {
@@ -48,6 +49,8 @@ export async function telegramWebhook(request, runtime) {
     const msg = update.message;
     if (update.pre_checkout_query || msg?.successful_payment || msg?.refunded_payment || (runtime.starSupport && msg?.text?.startsWith('/paysupport'))) {
       await ensureLooks(client);
+      await ensureRequests(client);
+      await ensureControl(client);
       const stars = starSettings(runtime.starPrices,runtime.starSupport,runtime.telegram,runtime.origin);
       const payment = await skinPaymentUpdate(db,update,stars,now);
       if (payment) return json(payment);
@@ -65,7 +68,7 @@ export async function telegramWebhook(request, runtime) {
     }
     return json({
       method:'sendMessage',chat_id:msg.chat.id,
-      text:'به میز هوکس خوش اومدی! برای بازی، میزت رو داخل مینی‌اپ انتخاب کن. ♠',
+      text:'به میز حکم خوش اومدی! برای بازی، میزت رو داخل مینی‌اپ انتخاب کن. ♠',
       reply_markup:{inline_keyboard:[[{text:'بازی حکم',web_app:{url:app.href}}]]},
     });
   } catch (error) {

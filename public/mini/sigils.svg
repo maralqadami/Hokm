@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="crown" viewBox="0 0 40 40">
+    <path d="M5 10 14 17 20 5 26 17 35 10 31 30 9 30Z" fill="#33161b" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M9 34h22M12 27h16M8 11 10 7m22 4-2-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="m20 16 4 5-4 5-4-5Z" fill="#d84f60"/>
+  </symbol>
+  <symbol id="club" viewBox="0 0 40 40">
+    <path d="M20 5c6 0 9 7 6 13 6-4 12 0 11 6-1 6-9 7-14 3l2 8H15l2-8C12 31 4 30 3 24c-1-6 5-10 11-6-3-6 0-13 6-13Z" fill="#33161b" stroke="currentColor" stroke-width="2"/>
+    <path d="m20 15 3 6-3 5-3-5Z" fill="#d84f60"/><path d="M9 24h4m14 0h4" stroke="currentColor" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="diamond" viewBox="0 0 40 40">
+    <path d="m20 3 14 17-14 17L6 20Z" fill="#591d2a" stroke="currentColor" stroke-width="2"/>
+    <path d="m20 7 7 13-7 13-7-13Z" fill="#d84f60"/><path d="M8 20h24M20 9v22" stroke="currentColor" stroke-opacity=".7"/>
+  </symbol>
+  <symbol id="hall" viewBox="0 0 40 40">
+    <path d="M9 33V17a11 11 0 0 1 22 0v16M5 34h30M14 33V18a6 6 0 0 1 12 0v15" fill="#33161b" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    <path d="m20 16 4 5-4 6-4-6Z" fill="#d84f60"/>
+  </symbol>
+  <symbol id="table" viewBox="0 0 40 40">
+    <path d="m11 7 18 0 6 7v12l-6 7H11l-6-7V14Z" fill="#33161b" stroke="currentColor" stroke-width="2"/>
+    <path d="M12 15h13v13H12z" fill="#431d24" stroke="currentColor" stroke-width="1.4" transform="rotate(-11 19 21)"/>
+    <path d="m23 13 7 6-8 9-7-6Z" fill="#d84f60"/>
+  </symbol>
+  <symbol id="store" viewBox="0 0 40 40">
+    <path d="M7 17a6 6 0 0 1 6-6h14a6 6 0 0 1 6 6v14H7Z" fill="#33161b" stroke="currentColor" stroke-width="2"/>
+    <path d="M7 20h26M12 12v18m16-18v18M6 34h28" fill="none" stroke="currentColor" stroke-width="1.6"/>
+    <path d="m20 17 4 5-4 5-4-5Z" fill="#d84f60"/>
+  </symbol>
+  <symbol id="rank" viewBox="0 0 40 40">
+    <path d="M4 33V22h9v11m2 0V12h10v21m2 0V18h9v15M3 34h34" fill="#33161b" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+    <path d="m20 2 4 4-4 4-4-4Z" fill="#d84f60"/>
+  </symbol>
+  <symbol id="profile" viewBox="0 0 40 40">
+    <path d="M20 4 34 12v13l-14 11L6 25V12Z" fill="#33161b" stroke="currentColor" stroke-width="2"/>
+    <path d="M15 16a5 5 0 1 1 10 0 5 5 0 0 1-10 0Zm-3 12c2-7 14-7 16 0" fill="#d84f60" stroke="currentColor" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="loss" viewBox="0 0 40 40">
+    <path d="M20 3 34 10l3 13-7 12H10L3 23l3-13Z" fill="#401923" stroke="currentColor" stroke-width="2"/>
+    <path d="m10 11 20 20-6-2-3-4-5-3-6-5Zm20 0L10 31l6-2 3-4 5-3 6-5Z" fill="#f07774"/>
+    <path d="m22 7-4 5 4 3-3 4" fill="none" stroke="#fdd7a9" stroke-width="1.6"/>
+  </symbol>
+  <symbol id="ticket" viewBox="0 0 40 40">
+    <path d="M5 12h30v6a4 4 0 0 0 0 8v5H5v-5a4 4 0 0 0 0-8Z" fill="#33161b" stroke="currentColor" stroke-width="2"/>
+    <path d="M23 15v2m0 4v2m0 4v2m-11-8h7" stroke="#ed8579" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="network" viewBox="0 0 40 40">
+    <path d="m20 8 12 22H8Z" fill="#33161b" stroke="currentColor" stroke-width="2"/>
+    <circle cx="20" cy="8" r="4" fill="#d84f60"/><circle cx="8" cy="30" r="4" fill="#d84f60"/><circle cx="32" cy="30" r="4" fill="#d84f60"/>
+  </symbol>
+</svg>

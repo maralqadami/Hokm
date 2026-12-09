@@ -57,8 +57,10 @@ export class Tables {
   }
 
   members(game) {
-    return this.db.all(`SELECT s.*,u.name,u.nickname,u.alias,a.avatar FROM seats s
+    return this.db.all(`SELECT s.*,u.name,u.nickname,u.alias,a.avatar,f.sku avatar_sku,
+      c.updated_at image_revision,c.image IS NOT NULL has_image FROM seats s
       LEFT JOIN users u ON u.id=s.user_id LEFT JOIN hokx_appearance a ON a.user_id=u.id
+      LEFT JOIN hokm_avatar_selection f ON f.user_id=u.id LEFT JOIN hokm_catalog c ON c.sku=COALESCE(f.sku,'avatar-'||COALESCE(a.avatar,0))
       WHERE s.game_id=? ORDER BY s.seat`, game);
   }
 
@@ -231,7 +233,9 @@ export class Tables {
       SELECT user_id,SUM(won) wins,SUM(1-won) losses,MIN(CASE WHEN won=1 THEN finished_at END) first_win
       FROM results WHERE ranked=1 AND ${kind}=? GROUP BY user_id),
       ranks AS (SELECT stats.*,ROW_NUMBER() OVER(ORDER BY wins DESC,losses ASC,first_win ASC,user_id ASC) position FROM stats)
-      SELECT ranks.*,users.name,users.nickname,a.avatar FROM ranks JOIN users ON users.id=ranks.user_id
-        LEFT JOIN hokx_appearance a ON a.user_id=users.id${where} ORDER BY position LIMIT ?`, ...args);
+      SELECT ranks.*,users.name,users.nickname,a.avatar,f.sku avatar_sku,c.updated_at image_revision,c.image IS NOT NULL has_image
+      FROM ranks JOIN users ON users.id=ranks.user_id LEFT JOIN hokx_appearance a ON a.user_id=users.id
+        LEFT JOIN hokm_avatar_selection f ON f.user_id=users.id
+        LEFT JOIN hokm_catalog c ON c.sku=COALESCE(f.sku,'avatar-'||COALESCE(a.avatar,0))${where} ORDER BY position LIMIT ?`, ...args);
   }
 }

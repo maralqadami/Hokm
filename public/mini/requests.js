@@ -2,6 +2,7 @@ export const manxRate = 1000;
 export const manxPackages = [500000, 1000000, 1500000, 2000000];
 export const maxManx = Math.floor(Number.MAX_SAFE_INTEGER / manxRate);
 export const withdrawalNetwork = 'TRC20';
+export const tokenName = 'مُهر';
 
 const locales = ['۰۱۲۳۴۵۶۷۸۹', '٠١٢٣٤٥٦٧٨٩'];
 const formatter = new Intl.NumberFormat('fa-IR', { maximumFractionDigits:0 });
@@ -35,4 +36,5 @@ export const requestStatuses = {
   pending:'در انتظار بررسی',
   review:'در حال پیگیری',
   closed:'بسته‌شده',
+  completed:'انجام‌شده',
 };

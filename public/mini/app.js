@@ -2,11 +2,11 @@ import {
   access, activeTable, emptyTable, fa, friendRows, inviteLink, loading, lobby, previousTrick,
   portrait, profileView, rankings, requestHistory, requestReceipt, shopView, tableView, text,
   ticketForm, topupForm, withdrawalForm,
-} from './views.js?v=5';
+} from './views.js?v=6';
 import { cardOrigin, frameTime, runMotion } from './motion.js?v=4';
 import { suitNames } from './cards.js?v=4';
-import { safeDeck, safeTheme } from './looks.js?v=4';
-import { manxPackages, requestNames, topupAmount } from './requests.js?v=5';
+import { safeDeck, safeTheme } from './looks.js?v=6';
+import { manxPackages, requestNames, tokenName, topupAmount } from './requests.js?v=6';
 
 const tg = window.Telegram?.WebApp;
 const params = new URLSearchParams(location.search);
@@ -34,6 +34,8 @@ let replayTimer;
 let playWidth = 0;
 let playHeight = 0;
 let viewportTimer;
+let presenceTimer;
+let presenceSession = '';
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
 
 function showToast(message) {
@@ -102,7 +104,7 @@ function render() {
   else if (state.viewError) {
     markup = '<section class="panel empty"><p>'+text(state.viewError)+'</p>'+sheetButton('تلاش دوباره','retry-view')+'</section>';
   } else if (state.screen === 'table') markup = visible ? tableView(visible,{
-    bot:state.bot,playback:Boolean(replay),cue,
+    bot:state.bot,playback:Boolean(replay),cue,boardArt:state.user?.tableArt,
   }) : emptyTable(state);
   else if (state.screen === 'rank') markup = rankings(state.board,state.period,state.previous);
   else if (state.screen === 'store') markup = shopView(state.shop,state.category,true);
@@ -120,9 +122,11 @@ function render() {
     }
   }
   main.setAttribute('aria-busy',String(state.busy || state.boot === 'loading'));
-  avatar.innerHTML = portrait(state.user?.avatar);
-  document.body.dataset.theme = safeTheme(state.user?.theme);
-  document.body.dataset.deck = safeDeck(state.user?.deck);
+  avatar.innerHTML = portrait(state.user?.avatar,'',state.user?.avatarArt);
+  document.body.dataset.theme = safeTheme(state.user?.tableStyle ?? state.user?.theme);
+  document.body.dataset.deck = safeDeck(state.user?.deckStyle ?? state.user?.deck);
+  const deckArt = state.user?.deckArt;
+  document.body.style.setProperty('--custom-deck-art',deckArt ? 'url("'+deckArt+'")' : 'none');
   const playing = state.screen === 'table' && visible?.status === 'active';
   document.body.toggleAttribute('data-playing',playing);
   syncGameViewport(playing);
@@ -158,6 +162,27 @@ async function request(action, payload = {}) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function startPresence() {
+  if (!state.user || document.hidden || tg?.isActive===false || presenceTimer) return;
+  presenceSession ||= crypto.randomUUID();
+  const ping = () => {
+    if (!document.hidden && state.user) void request('presence',{session:presenceSession}).catch(()=>{});
+  };
+  ping();
+  presenceTimer = setInterval(ping,21000);
+}
+
+function stopPresence() {
+  clearInterval(presenceTimer);
+  presenceTimer = undefined;
+  const active = presenceSession;
+  presenceSession = '';
+  if (!active || !state.user) return;
+  void fetch('/api/miniapp',{method:'POST',mode:'same-origin',credentials:'omit',keepalive:true,
+    headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},
+    body:JSON.stringify({action:'presence',session:active,leave:true})}).catch(()=>{});
 }
 
 function message(error) {
@@ -278,6 +303,7 @@ function acceptSnapshot(data) {
 function invalidate(error) {
   clearReplay();
   state.user = null;
+  stopPresence();
   state.table = null;
   state.queue = null;
   state.boot = 'error';
@@ -362,10 +388,12 @@ async function boot() {
       state.boot = 'guest';
       return;
     }
-    const data = await request('init');
+    presenceSession ||= crypto.randomUUID();
+    const data = await request('init',{session:presenceSession});
     state.user = data.user;
     state.bot = data.bot;
     state.boot = 'ready';
+    startPresence();
     acceptSnapshot(data);
     const destination = params.get('view');
     if (['table','rank','profile','store'].includes(destination)) openScreen(destination);
@@ -373,7 +401,7 @@ async function boot() {
       showSheet('دعوت به میز خصوصی',
         '<p>برای پیوستن به میز دوستت، دعوت را قبول کن.</p>'+
         sheetButton('پیوستن به میز','join','data-code="'+state.joinCode+'"'));
-    } else if (['friends','rules','feedback'].includes(destination)) {
+    } else if (['friends','rules','feedback','open-ticket'].includes(destination)) {
       void dispatch(destination,{});
     }
   } catch (error) {
@@ -587,7 +615,7 @@ function confirmTopup(value,custom = false) {
     showToast('مبلغ دلخواه باید بیشتر از ۲٬۰۰۰٬۰۰۰ تومان و به مضرب ۱٬۰۰۰ تومان باشد.');
     return;
   }
-  if (needPlayer()) showSheet('درخواست شارژ منکس',topupForm(amount));
+  if (needPlayer()) showSheet('درخواست شارژ '+tokenName,topupForm(amount));
 }
 
 function openRequestList(attrs,staff = false) {
@@ -636,16 +664,22 @@ function dispatch(action, attrs) {
     case 'show-lobby': return openScreen('lobby');
     case 'open-shop': return openScreen('store');
     case 'open-manx': state.category = 'manx'; return openScreen('store');
+    case 'open-avatar-shop': state.category = 'avatar'; return openScreen('store');
     case 'shop-tab':
       if (['manx','table','deck','avatar'].includes(attrs.type)) { state.category = attrs.type; render(); }
       return;
     case 'choose-look':
-      return run('choose-look',{type:attrs.type,sku:attrs.type==='avatar' ? Number(attrs.sku) : attrs.sku},setProfile);
+      return run('choose-look',{type:attrs.type,sku:attrs.sku},setProfile);
     case 'buy-look': return payForLook(attrs.sku);
     case 'manx-package': return confirmTopup(attrs.toman);
-    case 'wallet-history':
-      if (needPlayer()) showSheet('برداشت‌ها',withdrawalForm());
-      return;
+    case 'wallet-history': {
+      if (!needPlayer() || state.busy) return;
+      showSheet('برداشت‌ها',loading());
+      const marker = sheetContent.firstElementChild;
+      return run('request-networks',{},data => {
+        if (sheet.open && sheetContent.firstElementChild===marker) showSheet('برداشت‌ها',withdrawalForm(data.networks));
+      });
+    }
     case 'open-ticket':
       if (needPlayer()) showSheet('تیکت پشتیبانی',ticketForm());
       return;
@@ -710,6 +744,12 @@ document.addEventListener('click',event => {
 document.addEventListener('input',event => {
   if (event.target.matches('[data-level-range]')) selectLevel(Number(event.target.value));
 });
+document.addEventListener('change',event=>{
+  if (event.target.matches('[data-withdrawal-network]')) {
+    const hint = event.target.form.querySelector('#network-hint');
+    hint.textContent = event.target.selectedOptions[0]?.dataset.hint ?? '';
+  }
+});
 
 document.addEventListener('submit',event => {
   const form = event.target;
@@ -745,10 +785,15 @@ if (tg?.isVersionAtLeast?.('6.9')) {
   tg.setHeaderColor('#17110f');
   tg.setBackgroundColor('#100d0b');
 }
-document.addEventListener('visibilitychange',() => schedulePoll(100));
+document.addEventListener('visibilitychange',() => {
+  if (document.hidden) stopPresence(); else startPresence();
+  schedulePoll(100);
+});
+window.addEventListener('pagehide',stopPresence);
+window.addEventListener('pageshow',startPresence);
 if (tg?.isVersionAtLeast?.('8.0')) {
-  tg.onEvent('activated',() => schedulePoll(100));
-  tg.onEvent('deactivated',() => clearTimeout(pollTimer));
+  tg.onEvent('activated',() => { startPresence(); schedulePoll(100); });
+  tg.onEvent('deactivated',() => { stopPresence(); clearTimeout(pollTimer); });
 }
 window.addEventListener('resize',() => {
   clearTimeout(viewportTimer);

@@ -55,6 +55,21 @@ function prepareFeature(filename, table) {
 export const ensureLooks = prepareFeature('0001_hokx_looks.sql','hokx_skin_receipts');
 export const ensureRequests = prepareFeature('0002_hokx_requests.sql','hokx_requests');
 
+const controlSchema = new WeakMap();
+export function ensureControl(client) {
+  if (controlSchema.has(client)) return controlSchema.get(client);
+  const ready = (async ()=>{
+    const installed = () => client.execute("SELECT 1 FROM sqlite_schema WHERE name='hokm_presence' AND type='table'");
+    if ((await installed()).rows.length) return;
+    try { await client.batch(await readSql('0003_hokm_console.sql'),'write'); }
+    catch (error) {
+      if (!/already exists/i.test(String(error?.message)) || !(await installed()).rows.length) throw error;
+    }
+  })().catch(error=>{ controlSchema.delete(client); throw error; });
+  controlSchema.set(client,ready);
+  return ready;
+}
+
 export async function migrate(client) {
   const schema = (await Promise.all([
     readSql('0000_hokm.sql'),readSql('0001_hokx_looks.sql'),readSql('0002_hokx_requests.sql'),
@@ -77,6 +92,7 @@ export async function migrate(client) {
     }
     try {
       await client.batch([...upgrade,...schema],'write');
+      await ensureControl(client);
       return;
     } catch (error) {
       const collision = /duplicate column name|SQLITE_BUSY|SQLITE_LOCKED/i.test(String(error?.message));

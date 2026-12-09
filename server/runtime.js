@@ -30,7 +30,7 @@ export function createRuntime(env, { openClient=createClient, fetcher=globalThis
   };
   let client;
   return {
-    token,botId,key,origin,ready,fetcher,
+    token,botId,key,adminKey:env.HOKM_ADMIN_KEY || key,origin,ready,fetcher,
     starPrices:env.HOKX_STARS_PRICES,starSupport:env.HOKX_SUPPORT_USERNAME,
     requestReviewers:env.HOKX_REQUEST_REVIEWERS,
     database() {

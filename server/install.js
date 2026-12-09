@@ -28,7 +28,7 @@ function render(runtime, {status=200,config=null,message='',transfer=false,canon
     <input id="setup-key" name="setup" type="password" dir="ltr" autocomplete="one-time-code" maxlength="256" required${ready?'':' disabled'}>
     ${confirm}<button class="button primary" type="submit"${ready?'':' disabled'}>${transfer?'انتقال و راه‌اندازی':installed?'همگام‌سازی ربات':'نصب و اتصال ربات'}</button></form>`;
   const controls = installed
-    ? `<div class="actions"><a class="button primary" href="${bot}">باز کردن ربات</a><a class="button" href="${app}">مشاهدهٔ مینی‌اپ</a></div>`
+    ? `<div class="actions"><a class="button primary" href="${bot}">باز کردن ربات</a><a class="button" href="${app}">مشاهدهٔ مینی‌اپ</a><a class="button" href="/admin">پنل مدیریت</a></div>`
     : '';
   const instructions = ready ? 'کد نصب همان مقداری است که برای <bdi>HOKM_SETUP_KEY</bdi> در Vercel ثبت کرده‌ای.'
     : 'متغیرهای مشخص‌شده را در تنظیمات Production پروژهٔ Vercel ثبت کن و دوباره Deploy بزن.';
@@ -40,9 +40,9 @@ function render(runtime, {status=200,config=null,message='',transfer=false,canon
   const subtitle = installed ? 'ربات '+name+' آمادهٔ شروع بازی است.' : 'آماده‌سازی دیتابیس و اتصال مینی‌اپ به تلگرام.';
   const body = `<!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#16110f"><title>نصب میز هوکس</title><link rel="icon" href="/mini/hokx-mark.webp" type="image/webp">
+<meta name="theme-color" content="#16110f"><title>نصب میز حکم</title><link rel="icon" href="/mini/hokx-mark.webp" type="image/webp">
 <link rel="stylesheet" href="/install.css"></head><body><main class="shell">
-<header class="mast"><img src="/mini/hokx-mark.webp" width="64" height="64" alt=""><div><h1>${installed?'میز هوکس آماده است':'نصب میز هوکس'}</h1><p>${subtitle}</p></div></header>
+<header class="mast"><img src="/mini/hokx-mark.webp" width="64" height="64" alt=""><div><h1>${installed?'میز حکم آماده است':'نصب میز حکم'}</h1><p>${subtitle}</p></div></header>
 ${feedback}<div class="grid"><section class="panel"><h2>${installed?'ورود به بازی':'راه‌اندازی'}</h2>
 ${installed ? '<p>در گفت‌وگوی ربات، «شروع» یا دکمهٔ «بازی حکم» را بزن.</p>' : '<p>'+instructions+'</p>'}${controls}${action}
 </section><section class="panel"><h2>تنظیمات پروژه</h2><ul class="checks">${list}</ul></section></div></main></body></html>`;

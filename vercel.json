@@ -16,7 +16,15 @@
     },
     "api/telegram.js": {
       "maxDuration": 20,
-      "includeFiles": "drizzle/0001_hokx_looks.sql"
+      "includeFiles": "drizzle/*.sql"
+    },
+    "api/admin.js": {
+      "maxDuration": 30,
+      "includeFiles": "drizzle/*.sql"
+    },
+    "api/look-art.js": {
+      "maxDuration": 20,
+      "includeFiles": "drizzle/*.sql"
     }
   },
   "rewrites": [
@@ -31,6 +39,10 @@
     {
       "source": "/app",
       "destination": "/miniapp.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/admin.html"
     }
   ],
   "redirects": [
@@ -46,6 +58,15 @@
     }
   ],
   "headers": [
+    {
+      "source": "/(admin|admin[.]html)",
+      "headers": [
+        {"key":"Cache-Control","value":"no-store"},
+        {"key":"Referrer-Policy","value":"same-origin"},
+        {"key":"X-Content-Type-Options","value":"nosniff"},
+        {"key":"Content-Security-Policy","value":"default-src 'none'; script-src 'self'; font-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"}
+      ]
+    },
     {
       "source": "/(app|miniapp\\.html)",
       "headers": [

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#110b10">
+  <title>مدیریت تالار حکم</title>
+  <link rel="icon" href="/mini/hokx-mark.webp" type="image/webp">
+  <link rel="stylesheet" href="/mini/app.css?v=6">
+  <link rel="stylesheet" href="/admin/console.css?v=6">
+  <script type="module" src="/admin/console.js?v=6"></script>
+</head>
+<body class="console-body">
+  <main id="auth" class="auth-wrap" aria-labelledby="auth-title">
+    <section class="vault">
+      <img src="/mini/hokx-mark.webp" width="72" height="72" alt="">
+      <h1 id="auth-title">مدیریت تالار حکم</h1>
+      <form data-form="login" id="login-form" hidden>
+        <label>رمز مدیریت<input type="password" dir="ltr" name="key" autocomplete="current-password" maxlength="256" required></label>
+        <button type="submit" class="button primary">ورود به پنل</button>
+      </form>
+      <p class="muted" id="auth-status" role="status">بررسی دسترسی پنل…</p>
+    </section>
+  </main>
+  <div id="console" class="console-shell" hidden>
+    <aside class="console-sidebar">
+      <div class="console-brand"><img src="/mini/hokx-mark.webp" width="49" height="49" alt=""><strong>تالار حکم</strong></div>
+      <nav id="admin-nav" aria-label="صفحه‌های پنل"></nav>
+      <button class="button logout" type="button" data-action="logout">خروج از پنل</button>
+    </aside>
+    <main class="console-main">
+      <header class="console-head">
+        <h1 id="view-title">نمای کلی</h1>
+        <div class="status-bar"><span class="live-dot"></span><span id="sync-label" role="status">در حال اتصال</span>
+          <button class="button" type="button" data-action="refresh">تازه‌سازی</button></div>
+      </header>
+      <div id="toolbar" class="toolbar"></div>
+      <section id="workspace" aria-busy="true"></section>
+    </main>
+  </div>
+  <dialog id="admin-dialog" class="admin-dialog" aria-labelledby="dialog-title">
+    <header><h2 id="dialog-title"></h2><button class="button" type="button" data-action="close">بستن</button></header>
+    <div id="dialog-body"></div>
+  </dialog>
+  <p id="notification" class="console-notice" role="status" hidden></p>
+</body>
+</html>

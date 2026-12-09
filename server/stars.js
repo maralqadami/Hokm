@@ -1,10 +1,10 @@
 import { allLooks } from '../public/mini/looks.js';
 import { ownsLook } from './appearance.js';
+import { catalogItem, effectivePrice } from './catalog.js';
 import { nonce } from './core.js';
 import { GameError } from './game.js';
 
 const isPayload = value => typeof value === 'string' && /^hx_[a-f0-9]{32}$/.test(value);
-const skuPrice = (config,sku) => config?.prices[sku];
 
 export function starSettings(raw,support,telegram,origin) {
   const prices = Object.create(null);
@@ -36,8 +36,8 @@ export function telegramApi(token) {
 }
 
 export async function createSkinInvoice(db,userId,sku,config,now) {
-  const item = allLooks.find(item => item.sku === sku && !item.free);
-  const price = item ? skuPrice(config,item.sku) : null;
+  const item = await catalogItem(db,sku);
+  const price = config?.contact ? effectivePrice(item,config,now) : null;
   if (!price) throw new GameError('فروش این ظاهر هنوز فعال نشده است.');
   if (await ownsLook(db,userId,sku)) throw new GameError('این ظاهر را قبلاً خریدی.');
   const hook = await config.telegram('getWebhookInfo');
@@ -50,7 +50,7 @@ export async function createSkinInvoice(db,userId,sku,config,now) {
   const order = await db.one('SELECT id,invoice FROM hokx_skin_orders WHERE user_id=? AND sku=? AND stars=?',userId,sku,price);
   if (order.invoice) return {invoice:order.invoice};
   const link = await config.telegram('createInvoiceLink',{
-    title:item.name,description:item.type==='table' ? 'ظاهر میز در میز هوکس' : 'ظاهر کارت در میز هوکس',
+    title:item.name,description:({table:'ظاهر میز',deck:'ظاهر کارت',avatar:'آواتار'})[item.type]+' در میز حکم',
     payload:order.id,provider_token:'',currency:'XTR',prices:[{label:item.name,amount:price}],
   });
   if (typeof link !== 'string' || !/^https:\/\/t\.me\/[\w$-]+$/.test(link)) {
@@ -66,7 +66,8 @@ async function preCheckout(db,query,config,now) {
     error_message:'این خرید در دسترس نیست. از فروشگاه دوباره امتحان کن.'};
   if (query.currency !== 'XTR' || !isPayload(query.invoice_payload) || !Number.isSafeInteger(query.from?.id)) return answer;
   const order = await db.one('SELECT user_id,sku,stars FROM hokx_skin_orders WHERE id=?',query.invoice_payload);
-  if (!order || order.user_id !== query.from.id || order.stars !== query.total_amount || skuPrice(config,order.sku) !== order.stars) return answer;
+  if (!order || order.user_id !== query.from.id || order.stars !== query.total_amount || !config?.contact ||
+      effectivePrice(await catalogItem(db,order.sku),config,now)!==order.stars) return answer;
   const count = await db.run(`UPDATE hokx_skin_orders AS o SET approval=?,approved_at=? WHERE id=?
     AND NOT EXISTS (SELECT 1 FROM hokx_skin_receipts r JOIN hokx_skin_orders paid ON paid.id=r.order_id
       WHERE paid.user_id=o.user_id AND paid.sku=o.sku AND r.refunded_at IS NULL)
@@ -98,6 +99,7 @@ async function revoke(db,refund,now) {
     db.prepare('UPDATE hokx_skin_orders SET approval=NULL,approved_at=NULL WHERE id=?',refund.invoice_payload),
     db.prepare(`UPDATE users SET theme='classic' WHERE id=? AND theme=? AND ${remaining}`,row.user_id,row.sku,row.user_id,row.sku),
     db.prepare(`UPDATE hokx_appearance SET deck='ivory' WHERE user_id=? AND deck=? AND ${remaining}`,row.user_id,row.sku,row.user_id,row.sku),
+    db.prepare(`DELETE FROM hokm_avatar_selection WHERE user_id=? AND sku=? AND ${remaining}`,row.user_id,row.sku,row.user_id,row.sku),
   ]);
 }
 
@@ -108,7 +110,7 @@ export async function skinPaymentUpdate(db,update,config,now) {
   if (msg?.successful_payment) { await settle(db,msg,now); return {ok:true}; }
   if (msg?.refunded_payment) { await revoke(db,msg.refunded_payment,now); return {ok:true}; }
   if (config?.contact && msg?.chat?.type==='private' && /^\/paysupport(?:@[A-Za-z0-9_]+)?\s*$/.test(msg.text ?? '')) {
-    return {method:'sendMessage',chat_id:msg.chat.id,text:'برای پیگیری خرید میز و کارت به @'+config.contact+' پیام بده و شناسهٔ پرداخت تلگرام را بفرست.'};
+    return {method:'sendMessage',chat_id:msg.chat.id,text:'برای پیگیری خرید ظاهر به @'+config.contact+' پیام بده و شناسهٔ پرداخت تلگرام را بفرست.'};
   }
   return null;
 }
