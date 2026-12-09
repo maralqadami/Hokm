@@ -31,6 +31,7 @@ export function createRuntime(env, { openClient=createClient, fetcher=globalThis
   let client;
   return {
     token,botId,key,origin,ready,fetcher,
+    starPrices:env.HOKX_STARS_PRICES,starSupport:env.HOKX_SUPPORT_USERNAME,
     database() {
       if (!ready.database) return null;
       return client ??= openClient({url,authToken,intMode:'number',concurrency:12});

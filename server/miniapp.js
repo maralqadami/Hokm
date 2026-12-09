@@ -2,11 +2,13 @@ import { periodNames, periodStart, periodTitle, shortText, stamp } from './core.
 import { canRulerRedeal, GameError, legalCards, voteOpen } from './game.js';
 import { changePlayerField, findPlayer, registerPlayer, validUserId } from './player.js';
 import { modes, playerName, Tables } from './tables.js';
+import { safeAvatar } from '../public/mini/looks.js';
+import { chooseLook, readAppearance, storeLooks } from './appearance.js';
+import { createSkinInvoice } from './stars.js';
 
 const inviteCode = /^[a-f0-9]{12}$/;
 const moveNames = new Set(['cut','trump','card','redeal','vote','bam','resign']);
 const tableActions = new Set(['queue','unqueue','practice','room','join','leave','move','invite']);
-const themes = { classic:'کلاسیک', emerald:'کهربایی', royal:'شاهانه' };
 const encoder = new TextEncoder();
 const hmac = { name:'HMAC', hash:'SHA-256' };
 
@@ -50,8 +52,8 @@ export async function verifyMiniUser(initData, token, now) {
   return user;
 }
 
-function playerSummary(user) {
-  return { name:playerName(user),nickname:user.nickname,alias:user.alias,bio:user.bio,theme:user.theme };
+async function playerSummary(db,user) {
+  return { name:playerName(user),nickname:user.nickname,alias:user.alias,bio:user.bio,...await readAppearance(db,user) };
 }
 
 async function tableState(tables, game, userId) {
@@ -65,7 +67,7 @@ async function tableState(tables, game, userId) {
     seat:me.seat, owner:game.owner_id === userId,
     players:members.map(row => ({
       seat:row.seat, name:row.user_id === null ? 'ربات '+(row.seat+1) : playerName(row),
-      bot:row.user_id === null,
+      bot:row.user_id === null, avatar:row.user_id === null ? row.seat : safeAvatar(row.avatar),
     })),
   };
   if (game.status === 'waiting') table.code = game.code;
@@ -98,13 +100,14 @@ async function snapshot(db, tables, userId, gameId) {
   };
 }
 
-async function profile(db, user) {
+async function profile(db, user, stars) {
   const stats = await db.one('SELECT COALESCE(SUM(won),0) wins,COALESCE(SUM(1-won),0) losses FROM results WHERE user_id=?',user.id);
   const rows = await db.all('SELECT r.won,r.finished_at,g.mode FROM results r JOIN games g ON g.id=r.game_id '+
     'WHERE r.user_id=? ORDER BY r.finished_at DESC,r.game_id DESC LIMIT 10',user.id);
+  const looks = await storeLooks(db,user,stars);
   return {
-    user:playerSummary(user),stats,
-    styles:Object.entries(themes).map(([sku,name]) => ({ sku,name })),
+    user:await playerSummary(db,user),stats,looks,
+    styles:looks.items.filter(item => item.type==='table' && item.owned).map(({sku,name}) => ({sku,name})),
     history:rows.map(row => ({ won:Boolean(row.won),mode:modes[row.mode],date:stamp(row.finished_at) })),
   };
 }
@@ -118,7 +121,7 @@ async function board(tables, input, userId) {
   return {
     date:periodTitle(kind,boundary), myRank:mine?.position ?? null,
     rows:rows.map(row => ({
-      name:playerName(row),rank:row.position,wins:row.wins,losses:row.losses,mine:row.user_id === userId,
+      name:playerName(row),rank:row.position,wins:row.wins,losses:row.losses,mine:row.user_id === userId,avatar:safeAvatar(row.avatar),
     })),
   };
 }
@@ -158,14 +161,14 @@ async function tableAction(tables, name, input, id) {
   return snapshot(tables.db,tables,id,name === 'move' ? input.gameId : null);
 }
 
-export async function miniAction({ db, bot, now, identity }, input) {
+export async function miniAction({ db, bot, now, identity, stars }, input) {
   const name = input.action;
   const tables = new Tables(db,now);
   const id = identity.id;
   if (name === 'init') {
     const user = await registerPlayer(db,identity,now);
     await tables.expire(id);
-    return { user:playerSummary(user),bot,...await snapshot(db,tables,id,null) };
+    return { user:await playerSummary(db,user),bot,...await snapshot(db,tables,id,null) };
   }
   if (name === 'state') {
     await tables.expire(id);
@@ -182,7 +185,9 @@ export async function miniAction({ db, bot, now, identity }, input) {
   const user = await db.one('SELECT * FROM users WHERE id=?',id);
   if (!user) throw new MiniAppError(401,'میز حکم را دوباره از تلگرام باز کن.');
   if (tableActions.has(name)) return tableAction(tables,name,input,id);
-  if (name === 'profile') return profile(db,user);
+  if (name === 'profile') return profile(db,user,stars);
+  if (name === 'store') return { user:await playerSummary(db,user),looks:await storeLooks(db,user,stars) };
+  if (name === 'buy-look') return createSkinInvoice(db,id,input.sku,stars,now);
   if (name === 'feedback') {
     if (typeof input.message !== 'string') throw new MiniAppError(400,'متن بازخورد را بنویس.');
     const content = shortText(input.message,700);
@@ -197,9 +202,8 @@ export async function miniAction({ db, bot, now, identity }, input) {
       if (String(error?.message).includes('users.alias')) throw new GameError('این نام کاربری گرفته شده.');
       throw error;
     }
-  } else if (name === 'theme') {
-    if (typeof input.sku !== 'string' || !Object.hasOwn(themes,input.sku)) throw new GameError('تم میز معتبر نیست.');
-    await db.run('UPDATE users SET theme=? WHERE id=?',input.sku,id);
+  } else if (name === 'theme' || name === 'choose-look') {
+    await chooseLook(db,id,{type:name==='theme' ? 'table' : input.type,sku:input.sku});
   } else throw new MiniAppError(400,'این درخواست در میز حکم شناخته نشد.');
-  return profile(db,await db.one('SELECT * FROM users WHERE id=?',id));
+  return profile(db,await db.one('SELECT * FROM users WHERE id=?',id),stars);
 }

@@ -1,4 +1,4 @@
-import { card } from './cards.js?v=3';
+import { card } from './cards.js?v=4';
 
 export const frameTime = { opening:1120, deal:1020, trump:590, card:420, trick:880, round:850 };
 const glide = 'cubic-bezier(.16,.76,.25,1)';
@@ -105,7 +105,8 @@ function animatePlayedCard(stage,cue,source,model) {
 }
 
 function gatherTrick(stage,cue) {
-  const winner = seatCenter(stage,cue.winner);
+  const stack = stage.querySelector(cue.won ? '.taken-set.mine' : '.taken-set.theirs');
+  const winner = center(stack?.querySelector('.taken-cards')) ?? seatCenter(stage,cue.winner);
   if (!winner) return;
   for (const [index,played] of [...stage.querySelectorAll('.trick-card')].entries()) {
     const start = center(played);
@@ -116,7 +117,7 @@ function gatherTrick(stage,cue) {
       {transform:vector(dx,dy)+' rotate(19deg) scale(.27)',opacity:0},
     ],{delay:420+index*26,duration:320,easing:'cubic-bezier(.5,.02,.78,.45)',fill:'both'});
   }
-  stage.querySelector(cue.won ? '.trick-count.mine' : '.trick-count.theirs')?.animate([
+  stack?.animate([
     {scale:1},{scale:1.28},{scale:1},
   ],{delay:700,duration:150,easing:glide});
 }

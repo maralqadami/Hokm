@@ -40,9 +40,9 @@ function render(runtime, {status=200,config=null,message='',transfer=false,canon
   const subtitle = installed ? 'ربات '+name+' آمادهٔ شروع بازی است.' : 'آماده‌سازی دیتابیس و اتصال مینی‌اپ به تلگرام.';
   const body = `<!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1c1126"><title>نصب میز حکم</title><link rel="icon" href="/mini/bot-logo.jpg" type="image/jpeg">
+<meta name="theme-color" content="#16110f"><title>نصب میز هوکس</title><link rel="icon" href="/mini/hokx-mark.webp" type="image/webp">
 <link rel="stylesheet" href="/install.css"></head><body><main class="shell">
-<header class="mast"><img src="/mini/bot-logo.jpg" width="64" height="64" alt=""><div><h1>${installed?'میز حکم آماده است':'نصب میز حکم'}</h1><p>${subtitle}</p></div></header>
+<header class="mast"><img src="/mini/hokx-mark.webp" width="64" height="64" alt=""><div><h1>${installed?'میز هوکس آماده است':'نصب میز هوکس'}</h1><p>${subtitle}</p></div></header>
 ${feedback}<div class="grid"><section class="panel"><h2>${installed?'ورود به بازی':'راه‌اندازی'}</h2>
 ${installed ? '<p>در گفت‌وگوی ربات، «شروع» یا دکمهٔ «بازی حکم» را بزن.</p>' : '<p>'+instructions+'</p>'}${controls}${action}
 </section><section class="panel"><h2>تنظیمات پروژه</h2><ul class="checks">${list}</ul></section></div></main></body></html>`;
@@ -89,7 +89,7 @@ async function connect(runtime, client, allowTransfer) {
     args:[runtime.botId,runtime.origin,me.username,nonce(32)],
   });
   await checkPublicWebhook(runtime,endpoint,config.webhook_secret);
-  await runtime.telegram('setWebhook',{url:endpoint,secret_token:config.webhook_secret,allowed_updates:['message']});
+  await runtime.telegram('setWebhook',{url:endpoint,secret_token:config.webhook_secret,allowed_updates:['message','pre_checkout_query']});
   await runtime.telegram('setChatMenuButton',{menu_button:{type:'web_app',text:'بازی حکم',web_app:{url:play}}});
   await Promise.all(['default','all_private_chats'].map(type => runtime.telegram('deleteMyCommands',{scope:{type}})));
   const [webhook,menu] = await Promise.all([runtime.telegram('getWebhookInfo'),runtime.telegram('getChatMenuButton')]);

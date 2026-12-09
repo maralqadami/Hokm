@@ -1,9 +1,10 @@
 import {
   access, activeTable, emptyTable, fa, friendRows, inviteLink, loading, lobby, previousTrick,
-  profileView, rankings, tableView, text,
-} from './views.js?v=3';
-import { cardOrigin, frameTime, runMotion } from './motion.js?v=3';
-import { suitNames } from './cards.js?v=3';
+  portrait, profileView, rankings, shopView, tableView, text,
+} from './views.js?v=4';
+import { cardOrigin, frameTime, runMotion } from './motion.js?v=4';
+import { suitNames } from './cards.js?v=4';
+import { safeDeck, safeTheme } from './looks.js?v=4';
 
 const tg = window.Telegram?.WebApp;
 const params = new URLSearchParams(location.search);
@@ -11,7 +12,7 @@ const launch = tg?.initDataUnsafe?.start_param ?? params.get('tgWebAppStartParam
 const rawCode = params.get('join') ?? /^j_([a-f0-9]{12})$/.exec(launch)?.[1];
 const state = {
   boot:'loading', screen:'lobby', user:null, bot:null, table:null, queue:null,
-  board:null, profile:null, period:'day', previous:false, clockOffset:0,
+  board:null, profile:null, shop:null, category:'table', period:'day', previous:false, clockOffset:0,
   error:'', canRetry:false, viewError:'', joinCode:/^[a-f0-9]{12}$/.test(rawCode) ? rawCode : '',
   busy:false, level:25,
 };
@@ -28,6 +29,9 @@ let revision = 0;
 let viewRequest = 0;
 let replay = null;
 let replayTimer;
+let playWidth = 0;
+let playHeight = 0;
+let viewportTimer;
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
 
 function showToast(message) {
@@ -64,6 +68,23 @@ function updateClocks() {
   }
 }
 
+function syncGameViewport(active) {
+  const body = document.body;
+  if (!active) {
+    playWidth = 0;
+    playHeight = 0;
+    body.style.removeProperty('--play-height');
+    body.removeAttribute('data-compact');
+    return;
+  }
+  const width = document.documentElement.clientWidth;
+  if (playHeight && Math.abs(playWidth-width) < 3) return;
+  playWidth = width;
+  playHeight = Math.round(tg?.viewportStableHeight || window.innerHeight);
+  body.style.setProperty('--play-height',playHeight+'px');
+  body.toggleAttribute('data-compact',playHeight<650);
+}
+
 function render() {
   const visible = replay?.table ?? state.table;
   const cue = replay?.cue ?? null;
@@ -74,6 +95,7 @@ function render() {
   const from = cardOrigin(main,cue);
   let markup;
   if (state.screen === 'lobby') markup = lobby(state);
+  else if (state.screen === 'store' && !state.user) markup = shopView(null,state.category);
   else if (!state.user) markup = state.boot === 'loading' ? loading() : access(state);
   else if (state.viewError) {
     markup = '<section class="panel empty"><p>'+text(state.viewError)+'</p>'+sheetButton('تلاش دوباره','retry-view')+'</section>';
@@ -81,6 +103,7 @@ function render() {
     bot:state.bot,playback:Boolean(replay),cue,
   }) : emptyTable(state);
   else if (state.screen === 'rank') markup = rankings(state.board,state.period,state.previous);
+  else if (state.screen === 'store') markup = shopView(state.shop,state.category);
   else markup = profileView(state.profile);
 
   main.innerHTML = markup;
@@ -95,9 +118,12 @@ function render() {
     }
   }
   main.setAttribute('aria-busy',String(state.busy || state.boot === 'loading'));
-  avatar.textContent = state.user ? Array.from(state.user.name.trim())[0] ?? '♣' : '♣';
-  document.body.dataset.theme = state.user?.theme ?? 'classic';
-  document.body.toggleAttribute('data-playing',state.screen === 'table' && visible?.status === 'active');
+  avatar.innerHTML = portrait(state.user?.avatar);
+  document.body.dataset.theme = safeTheme(state.user?.theme);
+  document.body.dataset.deck = safeDeck(state.user?.deck);
+  const playing = state.screen === 'table' && visible?.status === 'active';
+  document.body.toggleAttribute('data-playing',playing);
+  syncGameViewport(playing);
   for (const nav of document.querySelectorAll('.dock [data-screen]')) {
     if (nav.dataset.screen === state.screen) nav.setAttribute('aria-current','page');
     else nav.removeAttribute('aria-current');
@@ -288,15 +314,18 @@ function schedulePoll(delay) {
 }
 
 async function loadView() {
-  if (!state.user || !['rank','profile'].includes(state.screen)) return;
+  if (!state.user || !['rank','profile','store'].includes(state.screen)) return;
   const target = state.screen;
   const requestId = ++viewRequest;
   try {
-    const data = target === 'profile' ? await request('profile') :
+    const data = target === 'profile' || target === 'store' ? await request(target) :
       await request('rank',{ period:state.period,previous:state.previous });
     if (requestId !== viewRequest || target !== state.screen) return;
     if (target === 'profile') {
       state.profile = data;
+      state.user = data.user;
+    } else if (target === 'store') {
+      state.shop = data;
       state.user = data.user;
     } else state.board = data;
     state.viewError = '';
@@ -317,7 +346,7 @@ function openScreen(name) {
   state.viewError = '';
   render();
   window.scrollTo(0,0);
-  if (name === 'rank' || name === 'profile') void loadView();
+  if (name === 'rank' || name === 'profile' || name === 'store') void loadView();
   if (name === 'table' && state.user) void refreshState(true);
 }
 
@@ -337,7 +366,7 @@ async function boot() {
     state.boot = 'ready';
     acceptSnapshot(data);
     const destination = params.get('view');
-    if (['table','rank','profile'].includes(destination)) openScreen(destination);
+    if (['table','rank','profile','store'].includes(destination)) openScreen(destination);
     if (state.joinCode) {
       showSheet('دعوت به میز خصوصی',
         '<p>برای پیوستن به میز دوستت، دعوت را قبول کن.</p>'+
@@ -507,6 +536,7 @@ function editProfile() {
 function setProfile(data) {
   viewRequest++;
   state.profile = data;
+  state.shop = {looks:data.looks,user:data.user};
   state.user = data.user;
   closeSheet();
   render();
@@ -536,6 +566,19 @@ async function copyInvite(link) {
   }
 }
 
+function payForLook(sku) {
+  if (!tg?.openInvoice) return showToast('خرید ظاهر را از داخل تلگرام باز کن.');
+  return run('buy-look',{sku},data => {
+    if (typeof data.invoice !== 'string' || !/^https:\/\/t\.me\/[\w$-]+$/.test(data.invoice)) return showToast('لینک پرداخت معتبر نبود.');
+    tg.openInvoice(data.invoice,status => {
+      if (status === 'paid' || status === 'pending') {
+        showToast('فروشگاه پس از تأیید تلگرام به‌روز می‌شود.');
+        setTimeout(() => { if (state.screen === 'store') void loadView(); },1000);
+      } else if (status === 'failed') showToast('پرداخت کامل نشد.');
+    });
+  });
+}
+
 function dispatch(action, attrs) {
   switch (action) {
     case 'close': return closeSheet();
@@ -545,6 +588,15 @@ function dispatch(action, attrs) {
     case 'retry-view': state.viewError = ''; render(); return loadView();
     case 'show-table': return openScreen('table');
     case 'show-lobby': return openScreen('lobby');
+    case 'open-shop': return openScreen('store');
+    case 'shop-tab':
+      if (['table','deck','avatar'].includes(attrs.type)) { state.category = attrs.type; render(); }
+      return;
+    case 'choose-look':
+      return run('choose-look',{type:attrs.type,sku:attrs.type==='avatar' ? Number(attrs.sku) : attrs.sku},setProfile);
+    case 'buy-look': return payForLook(attrs.sku);
+    case 'wallet-history':
+      return showSheet('برداشت‌ها','<p class="inline-message">برداشت منکس در این نسخه فعال نیست.</p>');
     case 'game-menu': {
       const table = state.table;
       const last = table?.lastTrick ? sheetButton('دست قبلی','last-trick') : '';
@@ -629,13 +681,19 @@ tg?.BackButton?.onClick(() => {
   else if (state.screen !== 'lobby') openScreen('lobby');
 });
 if (tg?.isVersionAtLeast?.('6.9')) {
-  tg.setHeaderColor('#24152d');
-  tg.setBackgroundColor('#180e20');
+  tg.setHeaderColor('#17110f');
+  tg.setBackgroundColor('#100d0b');
 }
 document.addEventListener('visibilitychange',() => schedulePoll(100));
 if (tg?.isVersionAtLeast?.('8.0')) {
   tg.onEvent('activated',() => schedulePoll(100));
   tg.onEvent('deactivated',() => clearTimeout(pollTimer));
 }
+window.addEventListener('resize',() => {
+  clearTimeout(viewportTimer);
+  viewportTimer = setTimeout(() => {
+    if (document.body.hasAttribute('data-playing')) syncGameViewport(true);
+  },170);
+});
 setInterval(updateClocks,1000);
 void boot();

@@ -57,8 +57,9 @@ export class Tables {
   }
 
   members(game) {
-    return this.db.all(`SELECT s.*,u.name,u.nickname,u.alias,u.theme FROM seats s
-      LEFT JOIN users u ON u.id=s.user_id WHERE s.game_id=? ORDER BY s.seat`, game);
+    return this.db.all(`SELECT s.*,u.name,u.nickname,u.alias,a.avatar FROM seats s
+      LEFT JOIN users u ON u.id=s.user_id LEFT JOIN hokx_appearance a ON a.user_id=u.id
+      WHERE s.game_id=? ORDER BY s.seat`, game);
   }
 
   async queued(user) {
@@ -224,12 +225,13 @@ export class Tables {
 
   board(kind, boundary, user = null, limit = 10) {
     if (!Object.hasOwn(periodNames,kind)) throw new Error('Invalid leaderboard period');
-    const where = user === null ? '' : ' WHERE user_id=?';
+    const where = user === null ? '' : ' WHERE ranks.user_id=?';
     const args = user === null ? [boundary,limit] : [boundary,user,limit];
     return this.db.all(`WITH stats AS (
       SELECT user_id,SUM(won) wins,SUM(1-won) losses,MIN(CASE WHEN won=1 THEN finished_at END) first_win
       FROM results WHERE ranked=1 AND ${kind}=? GROUP BY user_id),
       ranks AS (SELECT stats.*,ROW_NUMBER() OVER(ORDER BY wins DESC,losses ASC,first_win ASC,user_id ASC) position FROM stats)
-      SELECT * FROM ranks JOIN users ON users.id=ranks.user_id${where} ORDER BY position LIMIT ?`, ...args);
+      SELECT ranks.*,users.name,users.nickname,a.avatar FROM ranks JOIN users ON users.id=ranks.user_id
+        LEFT JOIN hokx_appearance a ON a.user_id=users.id${where} ORDER BY position LIMIT ?`, ...args);
   }
 }

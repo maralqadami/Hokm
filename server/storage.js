@@ -34,9 +34,25 @@ export async function readInstallation(client, botId, origin) {
   }
 }
 
+async function readSql(filename) {
+  const source = await readFile(join(process.cwd(),'drizzle',filename),'utf8');
+  return source.split('--> statement-breakpoint').map(statement => statement.trim()).filter(Boolean);
+}
+
+const migratedLooks = new WeakMap();
+export function ensureLooks(client) {
+  if (!migratedLooks.has(client)) {
+    const ready = (async () => {
+      const existing = await client.execute("SELECT 1 FROM sqlite_schema WHERE name='hokx_skin_receipts' AND type='table'");
+      if (!existing.rows.length) await client.batch(await readSql('0001_hokx_looks.sql'),'write');
+    })().catch(error => { migratedLooks.delete(client); throw error; });
+    migratedLooks.set(client,ready);
+  }
+  return migratedLooks.get(client);
+}
+
 export async function migrate(client) {
-  const source = await readFile(join(process.cwd(),'drizzle/0000_hokm.sql'),'utf8');
-  const schema = source.split('--> statement-breakpoint').map(statement => statement.trim()).filter(Boolean);
+  const schema = [...await readSql('0000_hokm.sql'),...await readSql('0001_hokx_looks.sql')];
   for (let attempt=0;attempt<3;attempt++) {
     const [queue, feedback, oldLevels] = await client.batch([
       'PRAGMA table_info(queue)',

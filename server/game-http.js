@@ -2,7 +2,8 @@ import { unixTime } from './core.js';
 import { GameError } from './game.js';
 import { MiniAppError, miniAction, verifyMiniUser } from './miniapp.js';
 import { HttpError, json, matchSecret, readJson } from './http.js';
-import { gameDb, readInstallation } from './storage.js';
+import { skinPaymentUpdate, starSettings } from './stars.js';
+import { ensureLooks, gameDb, readInstallation } from './storage.js';
 
 export async function miniApp(request, runtime) {
   const method = request.method;
@@ -19,7 +20,9 @@ export async function miniApp(request, runtime) {
     const identity = await verifyMiniUser(request.headers.get('x-telegram-init-data'),runtime.token,now);
     const input = await readJson(request,8192);
     if (typeof input.action !== 'string') throw new HttpError(400,'درخواست معتبر نیست.');
-    return json(await miniAction({db:gameDb(client),bot:config.username,now,identity},input));
+    await ensureLooks(client);
+    const stars = starSettings(runtime.starPrices,runtime.starSupport,runtime.telegram,runtime.origin);
+    return json(await miniAction({db:gameDb(client),bot:config.username,now,identity,stars},input));
   } catch (error) {
     if (error instanceof MiniAppError || error instanceof HttpError) return json({error:error.message},error.status);
     if (error instanceof GameError) return json({error:error.message},409);
@@ -39,15 +42,21 @@ export async function telegramWebhook(request, runtime) {
     const config = client ? await readInstallation(client,runtime.botId,runtime.origin) : null;
     if (!matchSecret(secret,config?.webhook_secret)) return json({},403);
     const update = await readJson(request,32768);
+    const db = gameDb(client);
+    const now = unixTime();
     const msg = update.message;
+    if (update.pre_checkout_query || msg?.successful_payment || msg?.refunded_payment || (runtime.starSupport && msg?.text?.startsWith('/paysupport'))) {
+      await ensureLooks(client);
+      const stars = starSettings(runtime.starPrices,runtime.starSupport,runtime.telegram,runtime.origin);
+      const payment = await skinPaymentUpdate(db,update,stars,now);
+      if (payment) return json(payment);
+    }
     const start = typeof msg?.text === 'string' ? startCommand.exec(msg.text) : null;
     if (!start || (start[1] && start[1].toLowerCase() !== config.username.toLowerCase()) ||
         msg.chat?.type !== 'private' || msg.from?.is_bot || !Number.isSafeInteger(msg.chat?.id) ||
         !Number.isSafeInteger(update.update_id)) return json({ok:true});
     const app = new URL('/app',runtime.origin);
     if (start[2]) app.searchParams.set('join',start[2].slice(2).toLowerCase());
-    const db = gameDb(client);
-    const now = unixTime();
     const first = await db.run('INSERT OR IGNORE INTO welcome_updates(id,created_at) VALUES(?,?)',update.update_id,now);
     if (!first) return json({ok:true});
     if (update.update_id % 32 === 0) {
@@ -55,7 +64,7 @@ export async function telegramWebhook(request, runtime) {
     }
     return json({
       method:'sendMessage',chat_id:msg.chat.id,
-      text:'به میز حکم خوش اومدی! برای بازی، میزت رو داخل مینی‌اپ انتخاب کن. ♠',
+      text:'به میز هوکس خوش اومدی! برای بازی، میزت رو داخل مینی‌اپ انتخاب کن. ♠',
       reply_markup:{inline_keyboard:[[{text:'بازی حکم',web_app:{url:app.href}}]]},
     });
   } catch (error) {
