@@ -22,23 +22,29 @@ function shuffledDeck() {
   return deck;
 }
 
-function newRound(state, notice = null) {
+function newRound(state, notice = null, draw = []) {
   Object.assign(state, {
     phase: 'cut', turn: (state.ruler + 2) % 4, deck: shuffledDeck(),
     hands: [[], [], [], []], trump: null, trick: [], tricks: [0, 0],
     lastWinner: null, cut: false, bam: false, votes: [], notice,
     round: state.round + 1, v: state.v + 1,
   });
+  gameEvent(state,{ type:'opening',ruler:state.ruler,turn:state.turn,draw });
 }
 
 export function startGame(players) {
   const first = randomInt(4);
   let ruler = null;
   let partner = null;
+  const draw = [];
   while (partner === null) {
     for (const [index, card] of shuffledDeck().entries()) {
-      if (card % 13 !== 12) continue;
       const seat = (first + index) % 4;
+      if (ruler === null) {
+        draw.push([seat,card]);
+        if (draw.length > 4) draw.shift();
+      }
+      if (card % 13 !== 12) continue;
       if (ruler === null) ruler = seat;
       else if (seat !== ruler) {
         partner = seat;
@@ -47,12 +53,13 @@ export function startGame(players) {
     }
   }
   const opponents = [0, 1, 2, 3].filter(s => s !== ruler && s !== partner);
-  const seats = [players[ruler], players[opponents[0]], players[partner], players[opponents[1]]];
+  const seatOrder = [ruler,opponents[0],partner,opponents[1]];
+  const seats = seatOrder.map(seat => players[seat]);
   const state = {
     ruler: 0, score: [0, 0], round: 0, v: 0,
     lastRound: null, winner: null, reason: null, notice: null,
   };
-  newRound(state);
+  newRound(state,null,draw.map(([seat,card]) => [seatOrder.indexOf(seat),card]));
   return { seats, state };
 }
 
@@ -170,6 +177,7 @@ export function playAction(state, seat, action, value) {
       packets(state, 5);
       state.phase = 'choose';
       state.turn = state.ruler;
+      gameEvent(state,{ type:'deal',count:5,ruler:state.ruler });
       break;
     }
     case 'choose': {
@@ -187,6 +195,8 @@ export function playAction(state, seat, action, value) {
       }
       state.phase = 'play';
       state.notice = null;
+      gameEvent(state,{ type:'trump',suit:value,ruler:state.ruler });
+      gameEvent(state,{ type:'deal',count:8,ruler:state.ruler });
       break;
     }
     case 'bam':

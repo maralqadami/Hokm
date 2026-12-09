@@ -6,7 +6,7 @@ import { modes, playerName, Tables } from './tables.js';
 const inviteCode = /^[a-f0-9]{12}$/;
 const moveNames = new Set(['cut','trump','card','redeal','vote','bam','resign']);
 const tableActions = new Set(['queue','unqueue','practice','room','join','leave','move','invite']);
-const themes = { classic:'کلاسیک', emerald:'مخمل سبز', royal:'شاهانه' };
+const themes = { classic:'کلاسیک', emerald:'کهربایی', royal:'شاهانه' };
 const encoder = new TextEncoder();
 const hmac = { name:'HMAC', hash:'SHA-256' };
 
@@ -71,14 +71,15 @@ async function tableState(tables, game, userId) {
   if (game.status === 'waiting') table.code = game.code;
   if (!state) return table;
   const myTurn = game.status === 'active' && state.turn === me.seat;
-  const hand = state.phase === 'ended' || (state.phase === 'choose' && state.ruler !== me.seat)
-    ? [] : [...state.hands[me.seat]].sort((a,b) => a-b);
+  const cards = state.phase === 'ended' ? [] : state.hands[me.seat];
+  const hand = [...cards].sort((a,b) => a-b);
   return {
     ...table, phase:state.phase, turn:state.turn, ruler:state.ruler, trump:state.trump,
     score:state.score, tricks:state.tricks, trick:state.trick, lastTrick:state.lastTrick ?? null,
     events:state.events ?? [], level:state.level ?? null,
     round:state.round, version:state.v, notice:state.notice, winner:state.winner, reason:state.reason,
-    hand, legal:myTurn && state.phase === 'play' ? legalCards(state,me.seat) : [],
+    hand, firstHand:cards.slice(0,5).sort((a,b) => a-b),
+    legal:myTurn && state.phase === 'play' ? legalCards(state,me.seat) : [],
     redeal:myTurn && canRulerRedeal(state),
     vote:game.status === 'active' && voteOpen(state) && !state.votes.includes(me.seat),
   };

@@ -1,7 +1,9 @@
 import {
   access, activeTable, emptyTable, fa, friendRows, inviteLink, loading, lobby, previousTrick,
   profileView, rankings, tableView, text,
-} from './views.js';
+} from './views.js?v=3';
+import { cardOrigin, frameTime, runMotion } from './motion.js?v=3';
+import { suitNames } from './cards.js?v=3';
 
 const tg = window.Telegram?.WebApp;
 const params = new URLSearchParams(location.search);
@@ -26,8 +28,6 @@ let revision = 0;
 let viewRequest = 0;
 let replay = null;
 let replayTimer;
-let lastDeal = '';
-let lastHandSize = 0;
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
 
 function showToast(message) {
@@ -58,17 +58,27 @@ function updateClocks() {
     const left = Math.max(0,Number(element.dataset.deadline)-now);
     element.textContent = fa(Math.floor(left/60)+':'+String(left%60).padStart(2,'0'));
   }
+  for (const element of main.querySelectorAll('[data-timer-bar]')) {
+    const left = Math.max(0,Math.min(1,(Number(element.dataset.timerBar)-now)/300));
+    element.style.setProperty('--time-left',left);
+  }
 }
 
 function render() {
   const visible = replay?.table ?? state.table;
+  const cue = replay?.cue ?? null;
+  if (cue && replay.rendered === cue) {
+    updateClocks();
+    return;
+  }
+  const from = cardOrigin(main,cue);
   let markup;
   if (state.screen === 'lobby') markup = lobby(state);
   else if (!state.user) markup = state.boot === 'loading' ? loading() : access(state);
   else if (state.viewError) {
     markup = '<section class="panel empty"><p>'+text(state.viewError)+'</p>'+sheetButton('تلاش دوباره','retry-view')+'</section>';
   } else if (state.screen === 'table') markup = visible ? tableView(visible,{
-    bot:state.bot,playback:Boolean(replay),cue:replay?.cue,arrival:replay?.arrival,collect:replay?.collect,
+    bot:state.bot,playback:Boolean(replay),cue,
   }) : emptyTable(state);
   else if (state.screen === 'rank') markup = rankings(state.board,state.period,state.previous);
   else markup = profileView(state.profile);
@@ -82,13 +92,6 @@ function render() {
       const arc = index-(count-1)/2;
       card.style.setProperty('--fan-arc',arc);
       card.style.setProperty('--fan-rise',arc*arc);
-      card.style.setProperty('--deal-index',index);
-    }
-    if (!replay) {
-      const deal = visible.id+':'+visible.round;
-      hand.classList.toggle('is-dealing',lastDeal !== deal || count > lastHandSize);
-      lastDeal = deal;
-      lastHandSize = count;
     }
   }
   main.setAttribute('aria-busy',String(state.busy || state.boot === 'loading'));
@@ -100,6 +103,10 @@ function render() {
     else nav.removeAttribute('aria-current');
   }
   updateClocks();
+  if (cue) {
+    replay.rendered = cue;
+    runMotion(main,cue,visible,from);
+  }
 }
 
 async function request(action, payload = {}) {
@@ -143,55 +150,83 @@ function nextCardFrame() {
     return;
   }
   const table = replay.table;
-  if (table.round !== event.round) {
-    table.round = event.round;
-    table.trick = [];
-    table.tricks = [0,0];
-    table.trump = event.round === state.table.round ? state.table.trump : null;
-    table.hand = event.round === state.table.round ? state.table.hand : [];
+  const live = state.table;
+  const currentRound = live?.round === event.round;
+  if (event.round !== table.round) {
+    Object.assign(table,{ round:event.round,trick:[],tricks:[0,0],phase:'cut',trump:null,hand:[],firstHand:[] });
   }
-  replay.cue = null;
-  replay.arrival = null;
-  replay.collect = null;
-  let hold = reducedMotion ? 70 : 310;
-  if (event.type === 'card') {
-    if (table.trick.length === 4) table.trick = [];
-    table.trick = [...table.trick,[event.seat,event.card]];
-    table.turn = event.seat;
-    replay.arrival = event.seat;
-    if (event.seat === table.seat) table.hand = table.hand.filter(id => id !== event.card);
-  } else if (event.type === 'trick') {
-    table.trick = event.cards;
-    table.tricks = event.tricks;
-    const won = event.winner%2 === table.seat%2;
-    if (!reducedMotion) replay.collect = event.winner;
-    replay.cue = { won,label:won ? 'این دست برای شما' : 'این دست برای حریف' };
-    hold = 960;
-  } else if (event.type === 'round') {
-    table.trick = [];
-    table.score = event.score;
-    const won = event.team === table.seat%2;
-    const label = event.bam ? (won ? 'بام برای شما' : 'بام برای حریف') : (won ? 'دور را بردید' : 'این دور برای حریف');
-    replay.cue = { won,round:true,label };
-    hold = 1150;
+  const cue = { ...event };
+  let hold = frameTime[event.type] ?? 130;
+  switch (event.type) {
+    case 'opening':
+      Object.assign(table,{phase:'cut',ruler:event.ruler,turn:event.turn,hand:[],firstHand:[],trump:null,trick:[],tricks:[0,0]});
+      if (event.draw?.length) cue.label = 'حاکم مشخص شد';
+      else hold = 540;
+      break;
+    case 'deal':
+      table.ruler = event.ruler;
+      if (event.count === 5) {
+        table.phase = 'choose';
+        table.turn = event.ruler;
+        table.firstHand = currentRound ? (live.firstHand ?? live.hand.slice(0,5)) : [];
+        table.hand = table.firstHand;
+        hold = 730;
+      } else {
+        table.phase = 'play';
+        table.hand = currentRound ? live.hand : [];
+      }
+      break;
+    case 'trump':
+      table.trump = event.suit;
+      cue.label = 'حکم '+suitNames[event.suit];
+      break;
+    case 'card':
+      table.phase = 'play';
+      if (table.trick.length === 4) table.trick = [];
+      table.trick = [...table.trick,[event.seat,event.card]];
+      table.turn = (event.seat+1)%4;
+      if (event.seat === table.seat) table.hand = table.hand.filter(id => id !== event.card);
+      break;
+    case 'trick':
+      table.trick = event.cards;
+      table.tricks = event.tricks;
+      table.turn = event.winner;
+      cue.won = event.winner%2 === table.seat%2;
+      cue.label = cue.won ? 'این دست برای ما' : 'این دست برای حریف';
+      break;
+    case 'round':
+      table.trick = [];
+      table.score = event.score;
+      cue.won = event.team === table.seat%2;
+      cue.label = event.bam ? (cue.won ? 'بام برای ما' : 'بام برای حریف') : (cue.won ? 'دور را بردید' : 'این دور برای حریف');
+      break;
   }
+  replay.cue = cue;
   render();
   replayTimer = setTimeout(nextCardFrame,hold);
 }
 
 function queueCardFrames(previous, current) {
-  if (state.screen !== 'table' || previous?.status !== 'active' || previous.id !== current?.id) return;
-  const displayed = previous.events?.at(-1)?.seq ?? 0;
-  const fresh = (current.events ?? []).filter(event => event.seq > displayed);
+  if (reducedMotion || state.screen !== 'table' || !current?.events?.length) return;
+  const continuing = previous?.status === 'active' && previous.id === current.id;
+  const opening = !continuing && current.status === 'active' && current.round === 1 && current.events[0].type === 'opening';
+  if (!continuing && !opening) return;
+  const last = continuing ? previous.events?.at(-1)?.seq ?? 0 : 0;
+  const fresh = current.events.filter(event => event.seq > last);
   if (!fresh.length) return;
+  // Snap to the current move after a long pause instead of replaying many old turns.
+  if (fresh[0].seq > last + 1 || fresh.length + (replay?.pending.length ?? 0) > 16) {
+    clearReplay();
+    return;
+  }
   if (replay) {
     replay.pending.push(...fresh);
     return;
   }
-  replay = {
-    table:{ ...previous,trick:[...previous.trick],legal:[],trump:previous.trump ?? current.trump },
-    pending:fresh,cue:null,arrival:null,collect:null,
-  };
+  const table = continuing
+    ? { ...previous,trick:[...previous.trick],legal:[] }
+    : { ...current,phase:'cut',score:[0,0],tricks:[0,0],trick:[],hand:[],firstHand:[],legal:[],trump:null };
+  replay = { table,pending:fresh,cue:null,rendered:null };
   nextCardFrame();
 }
 
@@ -202,13 +237,13 @@ function acceptSnapshot(data) {
   state.table = data.table;
   state.queue = data.queue;
   state.clockOffset = data.now*1000 - Date.now();
-  queueCardFrames(previous,data.table);
   if (matched) {
     state.screen = 'table';
     state.viewError = '';
     closeSheet();
     showToast('میز رقابتی آماده است.');
   }
+  queueCardFrames(previous,data.table);
   return old !== JSON.stringify([state.table,state.queue]);
 }
 
@@ -367,6 +402,7 @@ function play(action, payload = {}) {
   }
   return run(action,payload,data => {
     const before = state.table;
+    if (action !== 'move' && !['leave','unqueue'].includes(action)) state.screen = 'table';
     acceptSnapshot(data);
     if (action === 'invite') showToast('دعوت در بخش میز دوستانهٔ بازیکن ثبت شد.');
     if (action === 'join') state.joinCode = '';
@@ -509,6 +545,13 @@ function dispatch(action, attrs) {
     case 'retry-view': state.viewError = ''; render(); return loadView();
     case 'show-table': return openScreen('table');
     case 'show-lobby': return openScreen('lobby');
+    case 'game-menu': {
+      const table = state.table;
+      const last = table?.lastTrick ? sheetButton('دست قبلی','last-trick') : '';
+      const vote = table?.vote && !replay ? sheetButton('رأی به پخش دوباره','move','data-move="vote" data-value="0"') : '';
+      const resign = !replay && table?.status === 'active' ? sheetButton('انصراف از میز','resign-check') : '';
+      return showSheet('منوی میز',`<div class="actions">${sheetButton('بازگشت به تالار','show-lobby')}${last}${vote}${resign}</div>`);
+    }
     case 'friends': return showFriends();
     case 'queue': return chooseLevel();
     case 'match-level': return selectLevel(Number(attrs.level));
@@ -586,8 +629,8 @@ tg?.BackButton?.onClick(() => {
   else if (state.screen !== 'lobby') openScreen('lobby');
 });
 if (tg?.isVersionAtLeast?.('6.9')) {
-  tg.setHeaderColor('#0d1815');
-  tg.setBackgroundColor('#0b1512');
+  tg.setHeaderColor('#24152d');
+  tg.setBackgroundColor('#180e20');
 }
 document.addEventListener('visibilitychange',() => schedulePoll(100));
 if (tg?.isVersionAtLeast?.('8.0')) {
